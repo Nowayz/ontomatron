@@ -1,0 +1,35 @@
+{
+  "name": "ontomatron",
+  "version": "0.1.0",
+  "description": "Zero-dependency auditable ontology induction, conservative fusion, and knowledge-graph system of record (SCOPE/SCION + OntoCast architecture) in Node.js and SQLite3.",
+  "type": "module",
+  "bin": {
+    "ontomatron": "./bin/ontomatron.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node bin/ontomatron.js serve",
+    "docs:svgs": "node scripts/build_readme_svgs.js",
+    "docs:erd": "node scripts/render_ddl_erd.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Nowayz/ontomatron.git"
+  },
+  "keywords": [
+    "ontology",
+    "knowledge-graph",
+    "sqlite",
+    "fts5",
+    "scion",
+    "scope",
+    "ontocast",
+    "llm",
+    "zero-dependencies"
+  ],
+  "dependencies": {},
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "license": "MIT"
+}

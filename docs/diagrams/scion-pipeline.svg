@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 440" width="830" height="440" role="img">
+  <defs>
+    <marker id="arr-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a78bfa"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#34d399"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#f87171"/>
+    </marker>
+    
+  </defs>
+  <rect x="0.75" y="0.75" width="828.5" height="438.5" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  
+    <text x="26" y="30" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">End-to-End Pipeline: SCION Induction + OntoCast-Style Extraction</text>
+    <text x="26" y="47" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#8b949e">Two-phase architecture calibrated for local OpenAI-compatible LLMs (sequential execution, Radix Prefix Cache reuse)</text>
+
+    <!-- Row 1 -->
+    
+      <rect x="26" y="62" width="240" height="128" rx="9" fill="#161b22" stroke="#38bdf8" stroke-width="1.4"/>
+      <path d="M 35 62 H 257 Q 266 62 266 71 V 96 H 26 V 71 Q 26 62 35 62 Z" fill="#0c4a6e"/>
+      <circle cx="46" cy="79" r="10" fill="#38bdf8"/>
+      <text x="46" y="83" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#0d1117">1</text>
+      <text x="63" y="83" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Structural Chunker</text>
+      <text x="40" y="118" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Strips Gutenberg boilerplate &amp; TOC</text><text x="40" y="134" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Preserves 1-based line/char offsets</text><text x="40" y="150" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Paragraph-aligned SHA-256 chunks</text>
+      <rect x="38" y="165" width="216" height="17" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="146" y="176.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" fill="#38bdf8">43 chapters · 99 chunks · 109.9k w</text>
+    
+
+    
+      <rect x="295" y="62" width="240" height="128" rx="9" fill="#161b22" stroke="#f59e0b" stroke-width="1.4"/>
+      <path d="M 304 62 H 526 Q 535 62 535 71 V 96 H 295 V 71 Q 295 62 304 62 Z" fill="#78350f"/>
+      <circle cx="315" cy="79" r="10" fill="#f59e0b"/>
+      <text x="315" y="83" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#0d1117">2</text>
+      <text x="332" y="83" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Candidate &amp; Induction</text>
+      <text x="309" y="118" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Mines Hearst, verb &amp; event triggers</text><text x="309" y="134" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Full (clustered) or lite package</text><text x="309" y="150" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Strict JSON contract + fallback</text>
+      <rect x="307" y="165" width="216" height="17" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="415" y="176.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" fill="#f59e0b">45 ent · 29 rel · 11 evt cands</text>
+    
+
+    
+      <rect x="564" y="62" width="240" height="128" rx="9" fill="#161b22" stroke="#a78bfa" stroke-width="1.4"/>
+      <path d="M 573 62 H 795 Q 804 62 804 71 V 96 H 564 V 71 Q 564 62 573 62 Z" fill="#4c1d95"/>
+      <circle cx="584" cy="79" r="10" fill="#a78bfa"/>
+      <text x="584" y="83" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#0d1117">3</text>
+      <text x="601" y="83" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Conservative Fusion</text>
+      <text x="578" y="118" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Aligns O_induced onto O_base</text><text x="578" y="134" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Lexical + semantic + structural gate</text><text x="578" y="150" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Demotes domain/range conflicts</text>
+      <rect x="576" y="165" width="216" height="17" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="684" y="176.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" fill="#a78bfa">35 merged · 11 ext · 0 conflicts</text>
+    
+
+    <!-- Row 1 connectors -->
+    <line x1="266" y1="126" x2="293" y2="126" stroke="#38bdf8" stroke-width="2" marker-end="url(#arr-sky)"/>
+    <line x1="535" y1="126" x2="562" y2="126" stroke="#f59e0b" stroke-width="2" marker-end="url(#arr-amber)"/>
+
+    <!-- Step-down connector from Stage 3 to Stage 4 -->
+    <path d="M 684 190 V 208 H 146 V 223" fill="none" stroke="#a78bfa" stroke-width="2" stroke-dasharray="6,4" marker-end="url(#arr-purple)"/>
+    <rect x="330" y="197" width="170" height="20" rx="10" fill="#13101e" stroke="#a78bfa" stroke-width="1"/>
+    <text x="415" y="210.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="600" fill="#c4b5fd">Active O_fusion schema</text>
+
+    <!-- Row 2 -->
+    
+      <rect x="26" y="226" width="240" height="128" rx="9" fill="#161b22" stroke="#34d399" stroke-width="1.4"/>
+      <path d="M 35 226 H 257 Q 266 226 266 235 V 260 H 26 V 235 Q 26 226 35 226 Z" fill="#064e3b"/>
+      <circle cx="46" cy="243" r="10" fill="#34d399"/>
+      <text x="46" y="247" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#0d1117">4</text>
+      <text x="63" y="247" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Prefix-Cache Extract</text>
+      <text x="40" y="282" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Byte-stable system prompt (cache)</text><text x="40" y="298" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Entities, disguises, events, ledger</text><text x="40" y="314" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Verbatim quote → line grounding</text>
+      <rect x="38" y="329" width="216" height="17" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="146" y="340.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" fill="#34d399">96 extracted · 3 repaired · 0 fail</text>
+    
+
+    
+      <rect x="295" y="226" width="240" height="128" rx="9" fill="#161b22" stroke="#34d399" stroke-width="1.4"/>
+      <path d="M 304 226 H 526 Q 535 226 535 235 V 260 H 295 V 235 Q 295 226 304 226 Z" fill="#064e3b"/>
+      <circle cx="315" cy="243" r="10" fill="#34d399"/>
+      <text x="315" y="247" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#0d1117">5</text>
+      <text x="332" y="247" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Entity Resolution</text>
+      <text x="309" y="282" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Deterministic + LLM pair judge</text><text x="309" y="298" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Atomic FK re-pointing in SQLite tx</text><text x="309" y="314" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Keeps disguises as AliasOrPersona</text>
+      <rect x="307" y="329" width="216" height="17" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="415" y="340.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" fill="#34d399">650 active · 285 aliases · 22 merges</text>
+    
+
+    
+      <rect x="564" y="226" width="240" height="128" rx="9" fill="#161b22" stroke="#38bdf8" stroke-width="1.4"/>
+      <path d="M 573 226 H 795 Q 804 226 804 235 V 260 H 564 V 235 Q 564 226 573 226 Z" fill="#0c4a6e"/>
+      <circle cx="584" cy="243" r="10" fill="#38bdf8"/>
+      <text x="584" y="247" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="800" fill="#0d1117">6</text>
+      <text x="601" y="247" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Query, Bench &amp; Export</text>
+      <text x="578" y="282" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• FTS5 + BFS shortest path + Explorer</text><text x="578" y="298" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• 8 read-only SQL tools for Mayor QA</text><text x="578" y="314" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#cbd5e1">• Turtle (.ttl), JSON-LD &amp; SCOPE JSON</text>
+      <rect x="576" y="329" width="216" height="17" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="684" y="340.5" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" fill="#38bdf8">15/15 bench · 95.0% quote verified</text>
+    
+
+    <!-- Row 2 connectors -->
+    <line x1="266" y1="290" x2="293" y2="290" stroke="#34d399" stroke-width="2" marker-end="url(#arr-green)"/>
+    <line x1="535" y1="290" x2="562" y2="290" stroke="#34d399" stroke-width="2" marker-end="url(#arr-green)"/>
+
+    <!-- Audit strip -->
+    <rect x="26" y="378" width="778" height="42" rx="8" fill="#11161d" stroke="#523814" stroke-width="1.2" stroke-dasharray="5,3"/>
+    <text x="42" y="396" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#f59e0b">AUDITABLE RUN TRAIL (SCION ARTIFACTS &amp; TELEMETRY)</text>
+    <text x="42" y="411" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#94a3b8">run_manifest.json  ·  candidate_package.json  ·  controllability_stats.json  ·  fusion_audit.json  ·  scope_self_eval.json  ·  llm_attempts</text>
+
+    <!-- Dotted taps into audit strip -->
+    <line x1="146" y1="354" x2="146" y2="376" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,3" marker-end="url(#arr-amber)"/>
+    <line x1="415" y1="354" x2="415" y2="376" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,3" marker-end="url(#arr-amber)"/>
+    <line x1="684" y1="354" x2="684" y2="376" stroke="#f59e0b" stroke-width="1.2" stroke-dasharray="3,3" marker-end="url(#arr-amber)"/>
+  
+</svg>

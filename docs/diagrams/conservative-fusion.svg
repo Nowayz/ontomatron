@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 830 330" width="830" height="330" role="img">
+  <defs>
+    <marker id="arr-sky" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#38bdf8"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#f59e0b"/>
+    </marker>
+    <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#a78bfa"/>
+    </marker>
+    <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#34d399"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#94a3b8"/>
+    </marker>
+    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#f87171"/>
+    </marker>
+    
+  </defs>
+  <rect x="0.75" y="0.75" width="828.5" height="328.5" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
+  
+    <text x="26" y="30" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">SCION Conservative Fusion &amp; SCOPE Schema-Graph Metrics</text>
+    <text x="26" y="47" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" fill="#8b949e">Three-gate alignment prevents polysemy corruption by demoting structurally incompatible matches instead of merging them</text>
+
+    <!-- Left Panel: 3-Gate Conservative Fusion -->
+    <rect x="24" y="64" width="448" height="244" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+    <text x="40" y="86" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#a78bfa">3-Gate Fusion Check  (O_induced vs O_base)</text>
+
+    <!-- Gates -->
+    <rect x="40" y="102" width="122" height="48" rx="7" fill="#0d1117" stroke="#38bdf8" stroke-width="1.2"/>
+    <text x="101" y="122" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#38bdf8">1. Lexical</text>
+    <text x="101" y="137" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.6" fill="#94a3b8">Dice / token ≥ 0.85</text>
+
+    <line x1="162" y1="126" x2="184" y2="126" stroke="#a78bfa" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+    <rect x="186" y="102" width="122" height="48" rx="7" fill="#0d1117" stroke="#f59e0b" stroke-width="1.2"/>
+    <text x="247" y="122" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#f59e0b">2. Semantic</text>
+    <text x="247" y="137" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.6" fill="#94a3b8">n-gram cos ≥ 0.78</text>
+
+    <line x1="308" y1="126" x2="330" y2="126" stroke="#a78bfa" stroke-width="1.6" marker-end="url(#arr-purple)"/>
+
+    <rect x="332" y="102" width="124" height="48" rx="7" fill="#0d1117" stroke="#34d399" stroke-width="1.2"/>
+    <text x="394" y="122" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#34d399">3. Structural</text>
+    <text x="394" y="137" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.6" fill="#94a3b8">dom/rng &amp; roles ok</text>
+
+    <!-- Example 1: MERGED -->
+    <rect x="40" y="170" width="416" height="54" rx="7" fill="#0c1d17" stroke="#34d399" stroke-width="1.2"/>
+    <rect x="52" y="182" width="70" height="19" rx="4" fill="#064e3b"/>
+    <text x="87" y="195" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="700" fill="#4ade80">MERGED</text>
+    <text x="132" y="195" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.5" fill="#e2e8f0">place_of_birth(Person → Location)</text>
+    <text x="52" y="213" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#86efac">✓ All 3 gates pass — folded into O_base with provenance preserved.</text>
+
+    <!-- Example 2: DEMOTED -->
+    <rect x="40" y="236" width="416" height="58" rx="7" fill="#211216" stroke="#f87171" stroke-width="1.2"/>
+    <rect x="52" y="248" width="70" height="19" rx="4" fill="#7f1d1d"/>
+    <text x="87" y="261" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" font-weight="700" fill="#fca5a5">DEMOTED</text>
+    <text x="132" y="261" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" fill="#e2e8f0">treats(Drug→Disease) vs (Doctor→Patient)</text>
+    <text x="52" y="280" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.5" fill="#fca5a5">✕ domain_range_incompatible → saved as demoted_extension (SCION Table 26).</text>
+
+    <!-- Right Panel: SCOPE Self-Eval -->
+    <rect x="488" y="64" width="318" height="244" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
+    <text x="506" y="86" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#38bdf8">SCOPE Self-Eval (Huck Finn Run)</text>
+    
+      <text x="506" y="100" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#e2e8f0">Literal F1</text>
+      <text x="791" y="100" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#38bdf8">0.8696</text>
+      <text x="506" y="113" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#8b949e">Exact edge set match</text>
+      <rect x="506" y="119" width="285" height="10" rx="5" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <rect x="506" y="119" width="248" height="10" rx="5" fill="#38bdf8"/>
+    
+      <text x="506" y="148" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#e2e8f0">Fuzzy F1 (τ = 0.75)</text>
+      <text x="791" y="148" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#f59e0b">0.8696</text>
+      <text x="506" y="161" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#8b949e">Min(s, p, o) similarity threshold</text>
+      <rect x="506" y="167" width="285" height="10" rx="5" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <rect x="506" y="167" width="248" height="10" rx="5" fill="#f59e0b"/>
+    
+      <text x="506" y="196" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#e2e8f0">Continuous F1</text>
+      <text x="791" y="196" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#a78bfa">0.8696</text>
+      <text x="506" y="209" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#8b949e">Exact Hungarian assignment</text>
+      <rect x="506" y="215" width="285" height="10" rx="5" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <rect x="506" y="215" width="248" height="10" rx="5" fill="#a78bfa"/>
+    
+      <text x="506" y="244" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11" font-weight="700" fill="#e2e8f0">Graph F1</text>
+      <text x="791" y="244" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" font-weight="700" fill="#34d399">0.8930</text>
+      <text x="506" y="257" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" fill="#8b949e">2-hop smooth + Hungarian</text>
+      <rect x="506" y="263" width="285" height="10" rx="5" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <rect x="506" y="263" width="255" height="10" rx="5" fill="#34d399"/>
+    
+    <line x1="506" y1="286" x2="790" y2="286" stroke="#30363d" stroke-width="1"/>
+    <text x="506" y="300" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9" fill="#94a3b8">35 merged  ·  11 extensions  ·  0 conflicts</text>
+  
+</svg>
