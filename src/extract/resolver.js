@@ -2,16 +2,21 @@ import { extractJsonFromText } from '../llm/client.js';
 import { lexicalSimilarity, normalizeLabel, semanticSimilarity } from '../scion/similarity.js';
 
 /**
- * Cross-chunk Entity Resolution & Disguise/Alias Consolidation.
- * Pass 1: Deterministic normalization (articles, punctuation, safe titles)
- * Pass 2: Candidate-pair discovery + LLM adjudication under strict JSON contract:
- *         merge | alias_or_disguise | distinct
+ * Domain-agnostic cross-chunk Entity Resolution & Alias Consolidation.
+ * Pass 1: Deterministic normalization (articles, punctuation, case/whitespace variants)
+ * Pass 2: Candidate-pair discovery (lexical, semantic, token containment, acronym match)
+ *         + conservative LLM adjudication under strict JSON contract:
+ *         merge | alias_of | distinct
  */
 
-function stripLeadingArticleAndTitle(name) {
-  return normalizeLabel(name)
-    .replace(/^(?:the|a|an)\s+/, '')
-    .trim();
+function stripLeadingArticle(name) {
+  return normalizeLabel(name).replace(/^(?:the|a|an)\s+/, '').trim();
+}
+
+function acronymOf(name) {
+  const words = stripLeadingArticle(name).split(' ').filter((w) => w.length > 0 && !['of', 'and', 'for', 'the', 'in'].includes(w));
+  if (words.length < 2) return '';
+  return words.map((w) => w[0]).join('');
 }
 
 function entityDegreeMap(store) {
@@ -36,7 +41,7 @@ export function deterministicMergePass(store, runId) {
 
   const byStripped = new Map();
   for (const e of entities) {
-    const key = `${e.entity_type}|${stripLeadingArticleAndTitle(e.canonical_name)}`;
+    const key = `${e.entity_type}|${stripLeadingArticle(e.canonical_name)}`;
     if (!byStripped.has(key)) byStripped.set(key, []);
     byStripped.get(key).push(e);
   }
@@ -44,7 +49,6 @@ export function deterministicMergePass(store, runId) {
   let merges = 0;
   for (const group of byStripped.values()) {
     if (group.length < 2) continue;
-    // Pick canonical target: highest degree, then cleanest (no leading "the "), then longer
     group.sort((a, b) => {
       const dd = (deg.get(b.id) || 0) - (deg.get(a.id) || 0);
       if (dd !== 0) return dd;
@@ -75,9 +79,8 @@ function findCandidatePairs(store, maxPairs = 120) {
            (SELECT COUNT(*) FROM event_arguments ea WHERE ea.entity_id = e.id) AS deg
     FROM entities e
     WHERE e.merged_into_id IS NULL
-      AND e.entity_type IN ('Person', 'Place', 'Organization', 'VesselOrVehicle')
     ORDER BY deg DESC, e.id ASC
-    LIMIT 180
+    LIMIT 200
   `).all();
 
   const pairs = [];
@@ -88,8 +91,8 @@ function findCandidatePairs(store, maxPairs = 120) {
       if (a.entity_type !== b.entity_type) continue;
       if (Math.max(a.deg, b.deg) === 0) continue;
 
-      const na = stripLeadingArticleAndTitle(a.canonical_name);
-      const nb = stripLeadingArticleAndTitle(b.canonical_name);
+      const na = stripLeadingArticle(a.canonical_name);
+      const nb = stripLeadingArticle(b.canonical_name);
       if (!na || !nb) continue;
 
       const lex = lexicalSimilarity(na, nb);
@@ -98,24 +101,16 @@ function findCandidatePairs(store, maxPairs = 120) {
         (na.length >= 3 && nb.split(' ').includes(na))
         || (nb.length >= 3 && na.split(' ').includes(nb))
       );
+      const acrA = acronymOf(a.canonical_name);
+      const acrB = acronymOf(b.canonical_name);
+      const acronymMatch = (acrA.length >= 2 && acrA === nb.replace(/\s+/g, ''))
+        || (acrB.length >= 2 && acrB === na.replace(/\s+/g, ''));
 
-      // Well-known narrative synonym triggers (father/pap, widow/douglas, etc.)
-      const sharedHint = (
-        (/pap|finn/.test(na) && /pap|finn/.test(nb))
-        || (/duke|bilgewater|bridgewater/.test(na) && /duke|bilgewater|bridgewater/.test(nb))
-        || (/king|dauphin|louis/.test(na) && /king|dauphin|louis/.test(nb))
-        || (/widow/.test(na) && /douglas/.test(nb))
-        || (/douglas/.test(na) && /widow/.test(nb))
-        || (/huck/.test(na) && /huck/.test(nb))
-        || (/tom/.test(na) && /sawyer/.test(nb))
-        || (/sawyer/.test(na) && /tom/.test(nb))
-      );
-
-      if (lex >= 0.5 || sem >= 0.52 || tokenContains || sharedHint) {
+      if (lex >= 0.5 || sem >= 0.55 || tokenContains || acronymMatch) {
         pairs.push({
           a,
           b,
-          score: Number(Math.max(lex, sem, tokenContains ? 0.65 : 0, sharedHint ? 0.62 : 0).toFixed(3)),
+          score: Number(Math.max(lex, sem, tokenContains ? 0.65 : 0, acronymMatch ? 0.8 : 0).toFixed(3)),
         });
       }
     }
@@ -125,15 +120,15 @@ function findCandidatePairs(store, maxPairs = 120) {
   return pairs.slice(0, maxPairs);
 }
 
-const RESOLVE_SYSTEM_PROMPT = `You are a strict entity-resolution judge for a historical/literary system of record.
-For each candidate pair of entities, decide whether they refer to the SAME real entity.
+const RESOLVE_SYSTEM_PROMPT = `You are a conservative entity-resolution judge for a structured knowledge graph.
+For each candidate pair of entities of the same type, decide whether they refer to the SAME real-world entity.
 Rules:
-- "merge": definitely the exact same person/place/organization (e.g., "Huck" and "Huckleberry Finn", "Pap" and "Old Finn", "the widow" and "Widow Douglas", "the duke" and "Duke of Bilgewater"). Choose the fuller/most canonical name as "canonical".
-- "alias_or_disguise": one is a false identity, disguise, or alias used by the other (keep them linked as disguise rather than erasing the persona).
-- "distinct": DIFFERENT people, places, or groups — when uncertain, ALWAYS choose "distinct"! Never conflate two different characters (e.g., Huck Finn vs Tom Sawyer, or Miss Watson vs Widow Douglas, or Uncle Silas vs Judge Thatcher).
+- "merge": definitely the exact same entity (spelling variant, abbreviation/acronym, full vs. short name). Choose the clearest canonical name in "canonical".
+- "alias_of": one is a distinct alternate name, code name, or persona used by the other (link as alias rather than collapsing the label).
+- "distinct": DIFFERENT entities — when uncertain, ALWAYS choose "distinct"!
 
 Return ONLY strict JSON:
-{"decisions": [{"pair_index": 0, "verdict": "merge|alias_or_disguise|distinct", "canonical": "name of preferred entity", "reason": "short"}]}`;
+{"decisions": [{"pair_index": 0, "verdict": "merge|alias_of|distinct", "canonical": "preferred entity name", "reason": "short"}]}`;
 
 export async function runEntityResolution({ llm, store, runId, useLlm = true, batchSize = 20, maxPairs = 120 }) {
   const detMerges = deterministicMergePass(store, runId);
@@ -162,16 +157,10 @@ export async function runEntityResolution({ llm, store, runId, useLlm = true, ba
         });
       } catch (err) {
         store.logLlmAttempt({
-          runId,
-          stage: 'resolution',
-          module: 'entity_merge',
-          targetId: `batch_${start}`,
-          attemptNum: 1,
-          parseOk: false,
-          contractOk: false,
-          fallbackUsed: true,
-          fallbackReason: err.message,
-          errorMessage: err.message,
+          runId, stage: 'resolution', module: 'entity_merge',
+          targetId: `batch_${start}`, attemptNum: 1,
+          parseOk: false, contractOk: false, fallbackUsed: true,
+          fallbackReason: err.message, errorMessage: err.message,
         });
         continue;
       }
@@ -179,18 +168,11 @@ export async function runEntityResolution({ llm, store, runId, useLlm = true, ba
       const parsed = extractJsonFromText(resp.content);
       const decisions = parsed.ok && Array.isArray(parsed.data?.decisions) ? parsed.data.decisions : null;
       store.logLlmAttempt({
-        runId,
-        stage: 'resolution',
-        module: 'entity_merge',
-        targetId: `batch_${start}`,
-        attemptNum: 1,
-        parseOk: parsed.ok,
-        contractOk: !!decisions,
-        fallbackUsed: !decisions,
+        runId, stage: 'resolution', module: 'entity_merge',
+        targetId: `batch_${start}`, attemptNum: 1,
+        parseOk: parsed.ok, contractOk: !!decisions, fallbackUsed: !decisions,
         fallbackReason: decisions ? null : (parsed.error || 'missing_decisions'),
-        ...resp.usage,
-        latencyMs: resp.latencyMs,
-        rawOutput: resp.content,
+        ...resp.usage, latencyMs: resp.latencyMs, rawOutput: resp.content,
       });
 
       if (!decisions) continue;
@@ -206,22 +188,20 @@ export async function runEntityResolution({ llm, store, runId, useLlm = true, ba
           const source = preferB ? p.a : p.b;
           const target = preferB ? p.b : p.a;
           const res = store.mergeEntities({
-            runId,
-            sourceId: source.id,
-            targetId: target.id,
+            runId, sourceId: source.id, targetId: target.id,
             reason: `llm_resolve: ${d.reason || 'same entity'}`,
             similarityScore: p.score,
           });
           if (res.merged) llmMerges++;
-        } else if (verdict === 'alias_or_disguise') {
+        } else if (verdict === 'alias_of') {
           const preferB = d.canonical && normalizeLabel(d.canonical) === normalizeLabel(p.b.canonical_name);
           const realEnt = preferB ? p.b : p.a;
           const aliasEnt = preferB ? p.a : p.b;
           store.addAlias({
             entityId: store.resolveEntityId(realEnt.id),
             alias: aliasEnt.canonical_name,
-            aliasKind: 'disguise',
-            evidenceQuote: `Linked by resolver: ${d.reason || 'disguise/alias'}`,
+            aliasKind: 'alias',
+            evidenceQuote: `Linked by resolver: ${d.reason || 'alternate name'}`,
           });
           aliasLinks++;
         } else {
@@ -236,7 +216,7 @@ export async function runEntityResolution({ llm, store, runId, useLlm = true, ba
     deterministic_merges: detMerges,
     candidate_pairs_checked: pairs.length,
     llm_merges: llmMerges,
-    disguise_links: aliasLinks,
+    alias_links: aliasLinks,
     distinct_kept: distinctCount,
   };
 }

@@ -2,48 +2,48 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCandidatePackage, candidatePackageToFallbackSchema } from '../src/scion/candidates.js';
 import { constrainEventsToCandidates, constrainOntologyToCandidates } from '../src/scion/induction.js';
-import { BASE_ONTOLOGY } from '../src/scion/base_ontology.js';
 
 const SAMPLE_CHUNKS = [
   {
-    chunk_key: 'ch01_p01',
-    chapter_label: 'CHAPTER I',
-    start_line: 390,
-    text: 'Judge Thatcher kept the six thousand dollars at interest for Huck. Widow Douglas lived at the town house with Miss Watson. The boys planned a gang of robbers.',
+    chunk_key: 's001_p01',
+    section_label: 'Clinical Study A',
+    start_line: 1,
+    text: 'Biomarkers such as HbA1c and fasting glucose are monitored by Endocrinology Clinic. Metformin reduced glucose levels and delayed disease progression during administration.',
   },
   {
-    chunk_key: 'ch05_p01',
-    chapter_label: 'CHAPTER V',
-    start_line: 1044,
-    text: 'Pap Finn threatened the judge and ran away from the cabin. The sheriff offered a reward of two hundred dollars for murder.',
+    chunk_key: 's002_p01',
+    section_label: 'Platform Postmortem',
+    start_line: 12,
+    text: 'Components such as Redis and Kafka are operated by Platform SRE. The failover completed after detection of latency spikes and triggered deployment rollback.',
   },
 ];
 
-test('buildCandidatePackage supports full (clustered) and lite modes with evidence pointers', () => {
-  const fullPkg = buildCandidatePackage(SAMPLE_CHUNKS, { mode: 'full', seedHints: BASE_ONTOLOGY });
+test('buildCandidatePackage mines candidates purely from text with zero seed ontology', () => {
+  const fullPkg = buildCandidatePackage(SAMPLE_CHUNKS, { mode: 'full', seedHints: null });
   assert.equal(fullPkg.schema, 'scion_candidate_package_v1');
   assert.equal(fullPkg.mode, 'full');
   assert.equal(fullPkg.diagnostics.clustered, true);
   assert.ok(fullPkg.entities.length > 0);
   assert.ok(fullPkg.entities[0].cluster_id.startsWith('clu_ent_'));
+  assert.ok(fullPkg.hypernyms.length >= 2, `Expected Hearst hypernyms, got ${fullPkg.hypernyms.length}`);
   assert.ok(fullPkg.relationships.length > 0);
   assert.ok(fullPkg.events.length > 0);
 
-  const litePkg = buildCandidatePackage(SAMPLE_CHUNKS, { mode: 'lite', seedHints: BASE_ONTOLOGY });
+  const litePkg = buildCandidatePackage(SAMPLE_CHUNKS, { mode: 'lite', seedHints: null });
   assert.equal(litePkg.mode, 'lite');
   assert.equal(litePkg.diagnostics.clustered, false);
   assert.equal(litePkg.entities[0].cluster_id, undefined);
 });
 
 test('constrainOntologyToCandidates and constrainEventsToCandidates reject hallucinated items', () => {
-  const pkg = buildCandidatePackage(SAMPLE_CHUNKS, { mode: 'full', seedHints: BASE_ONTOLOGY });
+  const pkg = buildCandidatePackage(SAMPLE_CHUNKS, { mode: 'full', seedHints: null });
   const ontRes = constrainOntologyToCandidates({
     entity_types: [
-      { label: 'Person', from_candidates: [pkg.entities[0].id], description: 'Human' },
+      { label: 'Biomarker', from_candidates: [pkg.entities[0].id], description: 'Measured indicator' },
       { label: 'AlienSpaceship', from_candidates: ['nonexistent_999'], description: 'Hallucinated' },
     ],
     relation_types: [
-      { label: 'resides_at', domain: 'Person', range: 'Place', from_candidates: [pkg.relationships[0].id] },
+      { label: 'monitored_by', domain: 'Biomarker', range: 'Clinic', from_candidates: [pkg.relationships[0].id] },
       { label: 'teleports_to', domain: 'Alien', range: 'Galaxy', from_candidates: ['rel_9999'] },
     ],
   }, pkg);
@@ -55,7 +55,7 @@ test('constrainOntologyToCandidates and constrainEventsToCandidates reject hallu
 
   const evtRes = constrainEventsToCandidates({
     event_types: [
-      { label: 'CrimeOrViolence', from_candidates: [pkg.events[0].id], roles: [{ role: 'Perpetrator' }] },
+      { label: 'DeploymentRollback', from_candidates: [pkg.events[0].id], roles: [{ role: 'Agent' }] },
       { label: 'QuantumTimeWarp', from_candidates: ['evt_9999'], roles: [{ role: 'Pilot' }] },
     ],
   }, pkg);

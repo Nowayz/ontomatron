@@ -4,10 +4,7 @@ import { normalizeLabel, tokenOverlap } from './similarity.js';
 
 /**
  * SCION Stage 2B: Contract-Constrained Ontology & Event Schema Induction.
- * Two audited modules:
- *  - ontology: entity_types + relation_types
- *  - events:   event_types + within-event argument roles
- * Every item must link to candidate/cluster IDs OR match a candidate label >= 0.75.
+ * Zero hardcoded domain types — induces schema strictly from the mined candidate package.
  */
 
 function matchesAnyCandidateLabel(label, candidates) {
@@ -65,8 +62,8 @@ export function constrainOntologyToCandidates(rawObj, pkg) {
   for (const item of rawRels) {
     if (!item || typeof item !== 'object') continue;
     const label = String(item.label || item.rel_type || '').trim();
-    const domain = String(item.domain || item.head_entity || 'Person').trim();
-    const range = String(item.range || item.tail_entity || 'Person').trim();
+    const domain = String(item.domain || item.head_entity || 'Entity').trim();
+    const range = String(item.range || item.tail_entity || 'Entity').trim();
     if (!label) continue;
     const key = `${normalizeLabel(label)}|${normalizeLabel(domain)}|${normalizeLabel(range)}`;
     if (seenRel.has(key)) continue;
@@ -137,8 +134,7 @@ export function constrainEventsToCandidates(rawObj, pkg) {
       const rName = typeof rr === 'string' ? rr.trim() : String(rr?.role || rr?.label || '').trim();
       const rNorm = normalizeLabel(rName);
       if (!rNorm || seenRole.has(rNorm)) continue;
-      // Prefer candidate-linked roles; allow well-formed concise role names when clearly typed
-      if (candRoleLabels.length === 0 || matchesAnyCandidateLabel(rName, candRoleLabels) || rName.length <= 24) {
+      if (candRoleLabels.length === 0 || matchesAnyCandidateLabel(rName, candRoleLabels) || rName.length <= 28) {
         seenRole.add(rNorm);
         roles.push({
           role: rName,
@@ -173,28 +169,29 @@ export function constrainEventsToCandidates(rawObj, pkg) {
 }
 
 const ONTOLOGY_SYSTEM_PROMPT = `You are a disciplined ontology engineer operating under the SCION contract.
-Given an evidence-linked candidate package mined from a book corpus, select, conservatively rename, merge, and filter entity types and relation types.
+Given an evidence-linked candidate package mined from an arbitrary text corpus, induce a clean, compact schema of reusable entity types and typed relation types.
 Rules:
-1. EVERY output item MUST cite at least one candidate ID in "from_candidates" (or cluster ID) from the provided package. Do NOT invent ungrounded concepts.
-2. Focus on reusable schema CLASSES (e.g., Person, Place, Organization, AliasOrPersona, VesselOrVehicle, ObjectOrArtifact, FinancialAsset, TimeReference, ClaimOrRumor) rather than individual character names as entity types.
-3. Output ONLY strict JSON matching the contract below. No prose, no markdown outside JSON.
+1. EVERY output item MUST cite at least one candidate ID or cluster ID in "from_candidates" from the provided package. Do NOT invent ungrounded concepts.
+2. Abstract individual mentions into reusable domain CLASSES (PascalCase) and clean snake_case relation labels with appropriate domain and range types drawn from your entity_types.
+3. Let the corpus itself determine the schema — do not force an unrelated template onto the domain.
+4. Output ONLY strict JSON matching the contract below. No prose, no markdown outside JSON.
 
 Contract:
 {
   "entity_types": [
-    {"id": "C1", "label": "Person", "parent_label": null, "description": "...", "from_candidates": ["ent_0001"], "evidence": ["..."]}
+    {"id": "C1", "label": "ClassName", "parent_label": null, "description": "...", "from_candidates": ["ent_0001"], "evidence": ["..."]}
   ],
   "relation_types": [
-    {"id": "R1", "label": "resides_at", "domain": "Person", "range": "Place", "description": "...", "from_candidates": ["rel_0001"], "evidence": ["..."]}
+    {"id": "R1", "label": "relation_name", "domain": "ClassName", "range": "ClassName", "description": "...", "from_candidates": ["rel_0001"], "evidence": ["..."]}
   ]
 }`;
 
 const EVENTS_SYSTEM_PROMPT = `You are a disciplined event-schema engineer operating under the SCION contract.
-Given an evidence-linked candidate package mined from a book corpus, select, conservatively rename, merge, and filter event types and within-event argument roles.
+Given an evidence-linked candidate package mined from an arbitrary text corpus, induce a clean, compact set of event types and within-event argument roles.
 Rules:
-1. EVERY output event type MUST cite at least one candidate ID in "from_candidates" (or cluster ID) from the provided package.
+1. EVERY output event type MUST cite at least one candidate ID or cluster ID in "from_candidates" from the provided package.
 2. Do NOT emit inter-event temporal or causal edge types in this event schema module.
-3. Use concise PascalCase event labels and clear argument role names.
+3. Use concise PascalCase event labels and clear thematic argument role names.
 4. Output ONLY strict JSON matching the contract below. No prose, no markdown outside JSON.
 
 Contract:
@@ -202,13 +199,13 @@ Contract:
   "event_types": [
     {
       "id": "E1",
-      "label": "CrimeOrViolence",
+      "label": "EventType",
       "description": "...",
-      "triggers": ["murder", "rob"],
+      "triggers": ["trigger_word"],
       "from_candidates": ["evt_0001"],
       "evidence": ["..."],
       "roles": [
-        {"role": "Perpetrator", "description": "...", "required": false}
+        {"role": "RoleName", "description": "...", "required": false}
       ]
     }
   ]
@@ -233,15 +230,8 @@ async function runModuleWithContract({ llm, store, runId, moduleName, systemProm
     } catch (err) {
       lastError = `LLM request failed: ${err.message}`;
       store.logLlmAttempt({
-        runId,
-        stage: 'induction',
-        module: moduleName,
-        targetId: runId,
-        attemptNum,
-        parseOk: false,
-        contractOk: false,
-        fallbackUsed: false,
-        errorMessage: lastError,
+        runId, stage: 'induction', module: moduleName, targetId: runId, attemptNum,
+        parseOk: false, contractOk: false, fallbackUsed: false, errorMessage: lastError,
       });
       continue;
     }
@@ -250,20 +240,11 @@ async function runModuleWithContract({ llm, store, runId, moduleName, systemProm
     if (!parsed.ok) {
       lastError = parsed.error;
       store.logLlmAttempt({
-        runId,
-        stage: 'induction',
-        module: moduleName,
-        targetId: runId,
-        attemptNum,
-        parseOk: false,
-        contractOk: false,
-        fallbackUsed: false,
-        promptTokens: resp.usage.promptTokens,
-        cachedTokens: resp.usage.cachedTokens,
-        completionTokens: resp.usage.completionTokens,
-        latencyMs: resp.latencyMs,
-        rawOutput: resp.content,
-        errorMessage: lastError,
+        runId, stage: 'induction', module: moduleName, targetId: runId, attemptNum,
+        parseOk: false, contractOk: false, fallbackUsed: false,
+        promptTokens: resp.usage.promptTokens, cachedTokens: resp.usage.cachedTokens,
+        completionTokens: resp.usage.completionTokens, latencyMs: resp.latencyMs,
+        rawOutput: resp.content, errorMessage: lastError,
       });
       attemptMsg = `${userPrompt}\n\nPREVIOUS OUTPUT FAILED JSON PARSE (${lastError}). Return ONLY valid JSON matching the exact contract.`;
       continue;
@@ -273,74 +254,44 @@ async function runModuleWithContract({ llm, store, runId, moduleName, systemProm
     if (!validated.ok) {
       lastError = validated.reason;
       store.logLlmAttempt({
-        runId,
-        stage: 'induction',
-        module: moduleName,
-        targetId: runId,
-        attemptNum,
-        parseOk: true,
-        contractOk: false,
-        fallbackUsed: false,
-        promptTokens: resp.usage.promptTokens,
-        cachedTokens: resp.usage.cachedTokens,
-        completionTokens: resp.usage.completionTokens,
-        latencyMs: resp.latencyMs,
-        rawOutput: resp.content,
-        errorMessage: lastError,
+        runId, stage: 'induction', module: moduleName, targetId: runId, attemptNum,
+        parseOk: true, contractOk: false, fallbackUsed: false,
+        promptTokens: resp.usage.promptTokens, cachedTokens: resp.usage.cachedTokens,
+        completionTokens: resp.usage.completionTokens, latencyMs: resp.latencyMs,
+        rawOutput: resp.content, errorMessage: lastError,
       });
       attemptMsg = `${userPrompt}\n\nPREVIOUS OUTPUT FAILED CONTRACT CHECK (${lastError}). Ensure every item links to candidate IDs from the package.`;
       continue;
     }
 
     store.logLlmAttempt({
-      runId,
-      stage: 'induction',
-      module: moduleName,
-      targetId: runId,
-      attemptNum,
-      parseOk: true,
-      contractOk: true,
-      fallbackUsed: false,
-      promptTokens: resp.usage.promptTokens,
-      cachedTokens: resp.usage.cachedTokens,
-      completionTokens: resp.usage.completionTokens,
-      latencyMs: resp.latencyMs,
+      runId, stage: 'induction', module: moduleName, targetId: runId, attemptNum,
+      parseOk: true, contractOk: true, fallbackUsed: false,
+      promptTokens: resp.usage.promptTokens, cachedTokens: resp.usage.cachedTokens,
+      completionTokens: resp.usage.completionTokens, latencyMs: resp.latencyMs,
       rawOutput: resp.content,
     });
     return { result: validated.value, fallbackUsed: false, fallbackReason: null, parseOk: true };
   }
 
-  // Deterministic SCION fallback
   const fb = fallbackFn();
   store.logLlmAttempt({
-    runId,
-    stage: 'induction',
-    module: moduleName,
-    targetId: runId,
-    attemptNum: 3,
-    parseOk: false,
-    contractOk: true,
-    fallbackUsed: true,
+    runId, stage: 'induction', module: moduleName, targetId: runId, attemptNum: 3,
+    parseOk: false, contractOk: true, fallbackUsed: true,
     fallbackReason: lastError || 'empty_or_invalid_after_retry',
     errorMessage: lastError,
   });
   return { result: fb, fallbackUsed: true, fallbackReason: lastError || 'empty_or_invalid_after_retry', parseOk: false };
 }
 
-export async function runScionInduction({ llm, store, runId, pkg, documentMeta, schemaEffort = 'low' }) {
+export async function runScionInduction({ llm, store, runId, pkg, corpusSummary = '', schemaEffort = 'low' }) {
   const pkgPrompt = candidatePackageToPrompt(pkg);
-  const domainSummary = `Corpus: "${documentMeta.title || 'Unknown'}"${documentMeta.author ? ` by ${documentMeta.author}` : ''}. Setting: ${documentMeta.setting_note || documentMeta.settingNote || 'Narrative/historical text'}. Time: ${documentMeta.time_note || documentMeta.timeNote || 'Unspecified'}.`;
-  const userPrompt = `${domainSummary}\n\n${pkgPrompt}`;
+  const userPrompt = corpusSummary ? `${corpusSummary}\n\n${pkgPrompt}` : pkgPrompt;
   const fallbackSchema = candidatePackageToFallbackSchema(pkg);
 
   const ontOut = await runModuleWithContract({
-    llm,
-    store,
-    runId,
-    moduleName: 'ontology',
-    systemPrompt: ONTOLOGY_SYSTEM_PROMPT,
-    userPrompt,
-    effort: schemaEffort,
+    llm, store, runId, moduleName: 'ontology',
+    systemPrompt: ONTOLOGY_SYSTEM_PROMPT, userPrompt, effort: schemaEffort,
     validateFn: (data) => {
       const constrained = constrainOntologyToCandidates(data, pkg);
       if (constrained.entity_types.length === 0 && (pkg.entities?.length || 0) > 0) {
@@ -356,13 +307,8 @@ export async function runScionInduction({ llm, store, runId, pkg, documentMeta, 
   });
 
   const evtOut = await runModuleWithContract({
-    llm,
-    store,
-    runId,
-    moduleName: 'events',
-    systemPrompt: EVENTS_SYSTEM_PROMPT,
-    userPrompt,
-    effort: schemaEffort,
+    llm, store, runId, moduleName: 'events',
+    systemPrompt: EVENTS_SYSTEM_PROMPT, userPrompt, effort: schemaEffort,
     validateFn: (data) => {
       const constrained = constrainEventsToCandidates(data, pkg);
       if (constrained.event_types.length === 0 && (pkg.events?.length || 0) > 0) {

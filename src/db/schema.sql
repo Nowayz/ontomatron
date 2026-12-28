@@ -1,22 +1,21 @@
--- Ontomatron SQLite3 Schema (System of Record + SCION/SCOPE Audit Trail)
+-- Ontomatron SQLite3 Schema (Domain-Agnostic System of Record + SCION/SCOPE Audit Trail)
 
 CREATE TABLE IF NOT EXISTS documents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  file_path TEXT NOT NULL UNIQUE,
+  source_path TEXT NOT NULL UNIQUE,
+  format TEXT NOT NULL DEFAULT 'txt',
   title TEXT,
-  author TEXT,
-  setting_note TEXT,
-  time_note TEXT,
+  metadata_json TEXT,
   total_lines INTEGER NOT NULL DEFAULT 0,
   total_words INTEGER NOT NULL DEFAULT 0,
   sha256 TEXT NOT NULL,
   ingested_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS chapters (
+CREATE TABLE IF NOT EXISTS sections (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-  chapter_index INTEGER NOT NULL,
+  section_index INTEGER NOT NULL,
   label TEXT NOT NULL,
   title TEXT,
   start_line INTEGER NOT NULL,
@@ -24,13 +23,13 @@ CREATE TABLE IF NOT EXISTS chapters (
   start_char INTEGER NOT NULL,
   end_char INTEGER NOT NULL,
   word_count INTEGER NOT NULL DEFAULT 0,
-  UNIQUE(document_id, chapter_index)
+  UNIQUE(document_id, section_index)
 );
 
 CREATE TABLE IF NOT EXISTS chunks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
-  chapter_id INTEGER NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  section_id INTEGER NOT NULL REFERENCES sections(id) ON DELETE CASCADE,
   chunk_index INTEGER NOT NULL,
   chunk_key TEXT NOT NULL UNIQUE,
   start_line INTEGER NOT NULL,
@@ -48,7 +47,7 @@ CREATE TABLE IF NOT EXISTS chunks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_chunks_status ON chunks(status, chunk_index);
-CREATE INDEX IF NOT EXISTS idx_chunks_chapter ON chunks(chapter_id, chunk_index);
+CREATE INDEX IF NOT EXISTS idx_chunks_section ON chunks(section_id, chunk_index);
 
 -- SCION Run Manifest & Audit Logs
 CREATE TABLE IF NOT EXISTS runs (
@@ -100,7 +99,7 @@ CREATE TABLE IF NOT EXISTS llm_attempts (
 
 CREATE INDEX IF NOT EXISTS idx_llm_attempts_run ON llm_attempts(run_id, stage, module);
 
--- Governed Ontology Versions & SCION Conservative Fusion Audit
+-- Governed Ontology Versions & Optional SCION Conservative Fusion Audit
 CREATE TABLE IF NOT EXISTS ontology_versions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   run_id TEXT REFERENCES runs(id) ON DELETE SET NULL,
@@ -119,7 +118,7 @@ CREATE TABLE IF NOT EXISTS ontology_entity_types (
   normalized_label TEXT NOT NULL,
   parent_label TEXT,
   description TEXT,
-  origin TEXT NOT NULL DEFAULT 'base',
+  origin TEXT NOT NULL DEFAULT 'induced',
   status TEXT NOT NULL DEFAULT 'active'
     CHECK (status IN ('active', 'demoted_extension', 'deprecated')),
   evidence_json TEXT,
@@ -137,7 +136,7 @@ CREATE TABLE IF NOT EXISTS ontology_relation_types (
   inverse_label TEXT,
   parent_label TEXT,
   description TEXT,
-  origin TEXT NOT NULL DEFAULT 'base',
+  origin TEXT NOT NULL DEFAULT 'induced',
   status TEXT NOT NULL DEFAULT 'active'
     CHECK (status IN ('active', 'demoted_extension', 'deprecated')),
   evidence_json TEXT,
@@ -154,7 +153,7 @@ CREATE TABLE IF NOT EXISTS ontology_event_types (
   description TEXT,
   triggers_json TEXT,
   roles_json TEXT,
-  origin TEXT NOT NULL DEFAULT 'base',
+  origin TEXT NOT NULL DEFAULT 'induced',
   status TEXT NOT NULL DEFAULT 'active'
     CHECK (status IN ('active', 'demoted_extension', 'deprecated')),
   evidence_json TEXT,
@@ -193,7 +192,7 @@ CREATE TABLE IF NOT EXISTS ontology_patches (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Instance Knowledge Graph (System of Record)
+-- Instance Knowledge Graph (Hybrid Property-Graph Core + N-ary Events + Provenance)
 CREATE TABLE IF NOT EXISTS entities (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   canonical_name TEXT NOT NULL,
@@ -201,7 +200,7 @@ CREATE TABLE IF NOT EXISTS entities (
   entity_type TEXT NOT NULL,
   subtype TEXT,
   description TEXT,
-  legal_status TEXT,
+  properties_json TEXT,
   first_chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
   merged_into_id INTEGER REFERENCES entities(id) ON DELETE SET NULL,
   confidence REAL NOT NULL DEFAULT 0.85,
@@ -216,9 +215,8 @@ CREATE TABLE IF NOT EXISTS entity_aliases (
   entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
   alias TEXT NOT NULL,
   normalized_alias TEXT NOT NULL,
-  alias_kind TEXT NOT NULL DEFAULT 'nickname'
-    CHECK (alias_kind IN ('nickname', 'title', 'disguise', 'false_identity', 'spelling_variant', 'descriptor')),
-  context_chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+  alias_kind TEXT NOT NULL DEFAULT 'alias',
+  context_section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL,
   chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
   evidence_quote TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -242,19 +240,21 @@ CREATE TABLE IF NOT EXISTS entity_attributes (
   entity_id INTEGER NOT NULL REFERENCES entities(id) ON DELETE CASCADE,
   attr_key TEXT NOT NULL,
   attr_value TEXT NOT NULL,
-  unit_or_currency TEXT,
+  value_type TEXT NOT NULL DEFAULT 'string',
   numeric_value REAL,
-  chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+  unit TEXT,
+  section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL,
   chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
   time_ref TEXT,
   epistemic_status TEXT NOT NULL DEFAULT 'observed_fact'
-    CHECK (epistemic_status IN ('observed_fact', 'hearsay', 'lie_or_disguise', 'superstition', 'plan_or_intent')),
+    CHECK (epistemic_status IN ('observed_fact', 'reported_or_hearsay', 'contested_or_false', 'hypothetical_or_planned')),
   evidence_quote TEXT,
   start_line INTEGER,
   end_line INTEGER
 );
 
 CREATE INDEX IF NOT EXISTS idx_attrs_entity ON entity_attributes(entity_id, attr_key);
+CREATE INDEX IF NOT EXISTS idx_attrs_key_num ON entity_attributes(attr_key, numeric_value);
 
 CREATE TABLE IF NOT EXISTS relations (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -263,10 +263,10 @@ CREATE TABLE IF NOT EXISTS relations (
   object_id INTEGER REFERENCES entities(id) ON DELETE CASCADE,
   object_literal TEXT,
   time_ref TEXT,
-  chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+  section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL,
   chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
   epistemic_status TEXT NOT NULL DEFAULT 'observed_fact'
-    CHECK (epistemic_status IN ('observed_fact', 'hearsay', 'lie_or_disguise', 'superstition', 'plan_or_intent')),
+    CHECK (epistemic_status IN ('observed_fact', 'reported_or_hearsay', 'contested_or_false', 'hypothetical_or_planned')),
   confidence REAL NOT NULL DEFAULT 0.85,
   evidence_quote TEXT,
   start_line INTEGER,
@@ -286,10 +286,10 @@ CREATE TABLE IF NOT EXISTS events (
   location_text TEXT,
   time_expression TEXT,
   time_order_index INTEGER NOT NULL DEFAULT 0,
-  chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+  section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL,
   chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
   epistemic_status TEXT NOT NULL DEFAULT 'observed_fact'
-    CHECK (epistemic_status IN ('observed_fact', 'hearsay', 'lie_or_disguise', 'superstition', 'plan_or_intent')),
+    CHECK (epistemic_status IN ('observed_fact', 'reported_or_hearsay', 'contested_or_false', 'hypothetical_or_planned')),
   outcome TEXT,
   confidence REAL NOT NULL DEFAULT 0.85,
   evidence_quote TEXT,
@@ -297,7 +297,7 @@ CREATE TABLE IF NOT EXISTS events (
   end_line INTEGER
 );
 
-CREATE INDEX IF NOT EXISTS idx_events_order ON events(chapter_id, time_order_index);
+CREATE INDEX IF NOT EXISTS idx_events_order ON events(section_id, time_order_index);
 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
 
 CREATE TABLE IF NOT EXISTS event_arguments (
@@ -312,35 +312,12 @@ CREATE TABLE IF NOT EXISTS event_arguments (
 CREATE INDEX IF NOT EXISTS idx_event_args_event ON event_arguments(event_id);
 CREATE INDEX IF NOT EXISTS idx_event_args_entity ON event_arguments(entity_id);
 
-CREATE TABLE IF NOT EXISTS ledger_entries (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  entry_type TEXT NOT NULL,
-  amount REAL,
-  currency TEXT NOT NULL DEFAULT 'USD',
-  description TEXT NOT NULL,
-  payer_entity_id INTEGER REFERENCES entities(id) ON DELETE SET NULL,
-  payee_entity_id INTEGER REFERENCES entities(id) ON DELETE SET NULL,
-  holder_entity_id INTEGER REFERENCES entities(id) ON DELETE SET NULL,
-  subject_entity_id INTEGER REFERENCES entities(id) ON DELETE SET NULL,
-  location_entity_id INTEGER REFERENCES entities(id) ON DELETE SET NULL,
-  chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
-  chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
-  time_ref TEXT,
-  epistemic_status TEXT NOT NULL DEFAULT 'observed_fact'
-    CHECK (epistemic_status IN ('observed_fact', 'hearsay', 'lie_or_disguise', 'superstition', 'plan_or_intent')),
-  evidence_quote TEXT,
-  start_line INTEGER,
-  end_line INTEGER
-);
-
-CREATE INDEX IF NOT EXISTS idx_ledger_chapter ON ledger_entries(chapter_id);
-
 CREATE TABLE IF NOT EXISTS provenance (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   record_table TEXT NOT NULL,
   record_id INTEGER NOT NULL,
   chunk_id INTEGER REFERENCES chunks(id) ON DELETE SET NULL,
-  chapter_id INTEGER REFERENCES chapters(id) ON DELETE SET NULL,
+  section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL,
   quote TEXT NOT NULL,
   verified_in_chunk INTEGER NOT NULL DEFAULT 0,
   start_line INTEGER,
@@ -353,7 +330,7 @@ CREATE INDEX IF NOT EXISTS idx_prov_chunk ON provenance(chunk_id);
 -- Full-Text Search (FTS5) Virtual Tables (manually synced in store transactions)
 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
   chunk_id UNINDEXED,
-  chapter_label,
+  section_label,
   text
 );
 

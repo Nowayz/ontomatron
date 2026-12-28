@@ -2,27 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { extractJsonFromText } from '../src/llm/client.js';
 import { groundQuoteInChunk, validateExtractionPayload } from '../src/extract/extractor.js';
-import { BASE_ONTOLOGY } from '../src/scion/base_ontology.js';
+import { loadOntologyFile } from '../src/scion/ontology_loader.js';
 
 test('extractJsonFromText strips think blocks, code fences, and trailing commas', () => {
-  const raw = `<think>Let me analyze the passage...</think>
+  const raw = `<think>Analyzing technical note...</think>
 \`\`\`json
 {
-  "entities": [{"name": "Huck Finn", "type": "Person",}],
+  "entities": [{"name": "Kubernetes", "type": "System",}],
 }
 \`\`\``;
   const res = extractJsonFromText(raw);
   assert.equal(res.ok, true);
-  assert.equal(res.data.entities[0].name, 'Huck Finn');
+  assert.equal(res.data.entities[0].name, 'Kubernetes');
 });
 
 test('groundQuoteInChunk normalizes curly quotes/dashes and returns exact 1-based line numbers', () => {
   const chunk = [
     'Line one intro text.',
-    '“He ain’t a-comin’ back no mo’, Huck.”',
+    '“Latency dropped by 42% — after switching to HTTP/3.”',
     'Line three trailing text.',
   ].join('\n');
-  const g = groundQuoteInChunk('"He ain\'t a-comin\' back no mo\', Huck."', chunk, 100, 102);
+  const g = groundQuoteInChunk('"Latency dropped by 42% - after switching to HTTP/3."', chunk, 100, 102);
   assert.equal(g.verified, true);
   assert.equal(g.startLine, 101);
   assert.equal(g.endLine, 101);
@@ -32,8 +32,9 @@ test('groundQuoteInChunk normalizes curly quotes/dashes and returns exact 1-base
 });
 
 test('validateExtractionPayload validates required arrays and rejects empty extractions', () => {
-  const ok = validateExtractionPayload({ entities: [{ name: 'Jim', type: 'Person' }] }, BASE_ONTOLOGY);
+  const upper = loadOntologyFile('examples/ontologies/general_upper.json');
+  const ok = validateExtractionPayload({ entities: [{ name: 'Cluster A', type: 'Artifact' }] }, upper);
   assert.equal(ok.ok, true);
-  const bad = validateExtractionPayload({ entities: [], relations: [], events: [] }, BASE_ONTOLOGY);
+  const bad = validateExtractionPayload({ entities: [], relations: [], events: [] }, upper);
   assert.equal(bad.ok, false);
 });

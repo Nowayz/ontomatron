@@ -9,8 +9,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const DB_PATH = path.resolve(process.argv[2] || 'data/ontomatron.db');
-const OUT_DOT = path.resolve(process.argv[3] || 'data/ontomatron_ddl_erd.dot');
+const args = process.argv.slice(2);
+const useSchema = args.includes('--schema');
+const positional = args.filter((a) => !a.startsWith('--'));
+const DB_PATH = useSchema ? ':memory:' : path.resolve(positional[0] || 'data/ontomatron.db');
+const OUT_DOT = path.resolve(positional[1] || 'data/ontomatron_ddl_erd.dot');
 
 const DOMAINS = [
   {
@@ -20,7 +23,7 @@ const DOMAINS = [
     accent: '#38bdf8',
     clusterBg: '#0d1620',
     clusterBorder: '#1e3a5f',
-    tables: ['documents', 'chapters', 'chunks'],
+    tables: ['documents', 'sections', 'chunks'],
   },
   {
     id: 'audit',
@@ -33,7 +36,7 @@ const DOMAINS = [
   },
   {
     id: 'ontology',
-    title: 'GOVERNED ONTOLOGY & CONSERVATIVE FUSION',
+    title: 'GOVERNED ONTOLOGY & OPTIONAL FUSION',
     headerBg: '#4c1d95',
     accent: '#a78bfa',
     clusterBg: '#13101e',
@@ -49,7 +52,7 @@ const DOMAINS = [
   },
   {
     id: 'kg',
-    title: 'INSTANCE KNOWLEDGE GRAPH (SYSTEM OF RECORD)',
+    title: 'INSTANCE KNOWLEDGE GRAPH (HYBRID PROPERTY GRAPH + EVENTS)',
     headerBg: '#064e3b',
     accent: '#34d399',
     clusterBg: '#0c1815',
@@ -62,7 +65,6 @@ const DOMAINS = [
       'relations',
       'events',
       'event_arguments',
-      'ledger_entries',
       'provenance',
     ],
   },
@@ -103,10 +105,15 @@ function shortType(t) {
   return s;
 }
 
-const db = new DatabaseSync(DB_PATH, { readOnly: true });
+const db = useSchema ? new DatabaseSync(':memory:', {}) : new DatabaseSync(DB_PATH, { readOnly: true });
+if (useSchema) {
+  db.exec(fs.readFileSync(path.resolve('src/db/schema.sql'), 'utf8'));
+}
 
-// Discover document title
-const docRow = db.prepare('SELECT title, author, total_words, total_lines FROM documents ORDER BY id DESC LIMIT 1').get();
+// Optional dataset metadata for title subtitle
+const docRow = useSchema
+  ? null
+  : (db.prepare('SELECT title, format, total_words, total_lines FROM documents ORDER BY id DESC LIMIT 1').get() || null);
 
 // Discover all real tables and FTS5 virtual tables
 const allMaster = db
@@ -247,9 +254,9 @@ const lines = [
     `<TABLE BORDER="0" CELLBORDER="0" CELLSPACING="0" CELLPADDING="4">` +
     `<TR><TD ALIGN="LEFT"><FONT FACE="DejaVu Sans" POINT-SIZE="28" COLOR="#f8fafc"><B>Ontomatron — SQLite3 DDL &amp; Foreign-Key Architecture</B></FONT></TD></TR>` +
     `<TR><TD ALIGN="LEFT"><FONT FACE="DejaVu Sans" POINT-SIZE="13" COLOR="#94a3b8">` +
-    `Dataset: <B>${esc(docRow?.title || 'Unknown')}</B> (${esc(docRow?.author || '')}, ${Number(docRow?.total_words || 0).toLocaleString('en-US')} words, ${Number(docRow?.total_lines || 0).toLocaleString('en-US')} lines)  ·  ` +
-    `21 relational tables  ·  4 FTS5 virtual tables  ·  ${allFks.length} foreign-key constraints  ·  ` +
-    `Hub FKs → entities (${fkByTarget.get('entities') || 0}), chunks (${fkByTarget.get('chunks') || 0}), chapters (${fkByTarget.get('chapters') || 0}), runs (${fkByTarget.get('runs') || 0}), ontology_versions (${fkByTarget.get('ontology_versions') || 0}), documents (${fkByTarget.get('documents') || 0}), events (${fkByTarget.get('events') || 0})` +
+    `${docRow ? `Dataset: <B>${esc(docRow.title || 'Corpus')}</B> (${esc(docRow.format || '')}, ${Number(docRow.total_words || 0).toLocaleString('en-US')} words)  ·  ` : 'Universal domain-agnostic schema (src/db/schema.sql)  ·  '}` +
+    `20 relational tables  ·  4 FTS5 virtual tables  ·  ${allFks.length} foreign-key constraints  ·  ` +
+    `Hub FKs → entities (${fkByTarget.get('entities') || 0}), chunks (${fkByTarget.get('chunks') || 0}), sections (${fkByTarget.get('sections') || 0}), runs (${fkByTarget.get('runs') || 0}), ontology_versions (${fkByTarget.get('ontology_versions') || 0}), documents (${fkByTarget.get('documents') || 0}), events (${fkByTarget.get('events') || 0})` +
     `</FONT></TD></TR>` +
     `<TR><TD HEIGHT="10"></TD></TR>` +
     `</TABLE>>`,
@@ -309,13 +316,13 @@ for (const d of DOMAINS) {
 // Row 1 (top): Corpus & Chunking | Governed Ontology & Fusion | SCION Audit
 // Row 2 (mid): Instance Knowledge Graph (all 9 tables, centered hub = entities)
 // Row 3 (bot): FTS5 Full-Text Indexes + Legend
-lines.push('  "documents" -> "chapters" [style=invis, weight=10];');
-lines.push('  "chapters" -> "chunks" [style=invis, weight=10];');
+lines.push('  "documents" -> "sections" [style=invis, weight=10];');
+lines.push('  "sections" -> "chunks" [style=invis, weight=10];');
 lines.push('  "runs" -> "candidate_packages" [style=invis, weight=10];');
 lines.push('  "runs" -> "llm_attempts" [style=invis, weight=10];');
 lines.push('  "chunks" -> "provenance" [style=invis, weight=15];');
 lines.push('  "ontology_entity_types" -> "relations" [style=invis, weight=15];');
-lines.push('  "ontology_patches" -> "ledger_entries" [style=invis, weight=15];');
+lines.push('  "ontology_patches" -> "events" [style=invis, weight=15];');
 lines.push('  "entities" -> "entities_fts" [style=invis, weight=12];');
 lines.push('  "events" -> "events_fts" [style=invis, weight=12];');
 lines.push('  "provenance" -> "provenance_fts" [style=invis, weight=12];');
@@ -359,17 +366,16 @@ for (const fk of allFks) {
   }
 
   // Keep cross-domain back-edges from stretching rank tiers wildly
-  if (crossDomain && (fk.toTable === 'documents' || fk.toTable === 'chapters' || fk.toTable === 'chunks' || fk.toTable === 'runs')) {
+  if (crossDomain && (fk.toTable === 'documents' || fk.toTable === 'sections' || fk.toTable === 'chunks' || fk.toTable === 'runs')) {
     attrs.push('constraint=false');
   }
-  if (fk.toTable === 'entities' && ['ledger_entries', 'events', 'relations', 'event_arguments', 'entity_aliases', 'entity_attributes', 'entity_merges'].includes(fk.fromTable)) {
+  if (fk.toTable === 'entities' && ['events', 'relations', 'event_arguments', 'entity_aliases', 'entity_attributes', 'entity_merges'].includes(fk.fromTable)) {
     attrs.push('constraint=true');
   }
-  // Attach back-edges neatly to left/right sides on Corpus/Audit cross-domain links
   if (isSelf) {
     attrs.push('constraint=false');
     lines.push(`  "${fk.fromTable}":"${fk.fromCol}":e -> "${fk.toTable}":"${fk.toCol}":e [${attrs.join(', ')}];`);
-  } else if (crossDomain && (fk.toTable === 'chunks' || fk.toTable === 'chapters') && fk.fromTable !== 'chunks' && fk.fromTable !== 'chapters') {
+  } else if (crossDomain && (fk.toTable === 'chunks' || fk.toTable === 'sections') && fk.fromTable !== 'chunks' && fk.fromTable !== 'sections') {
     lines.push(`  "${fk.fromTable}":"${fk.fromCol}":n -> "${fk.toTable}":"${fk.toCol}":s [${attrs.join(', ')}];`);
   } else {
     lines.push(`  "${fk.fromTable}":"${fk.fromCol}" -> "${fk.toTable}":"${fk.toCol}" [${attrs.join(', ')}];`);

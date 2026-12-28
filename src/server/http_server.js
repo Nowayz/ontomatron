@@ -1,8 +1,8 @@
 import http from 'node:http';
-import { askMayor } from '../query/mayor_qa.js';
+import { askGraph } from '../query/qa_agent.js';
 
 /**
- * Zero-dependency HTTP API + embedded single-page explorer UI for Ontomatron.
+ * Zero-dependency HTTP API + embedded single-page Explorer UI for Ontomatron.
  */
 
 const EXPLORER_HTML = `<!doctype html>
@@ -12,18 +12,18 @@ const EXPLORER_HTML = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>Ontomatron — System of Record</title>
 <style>
-  :root { color-scheme: dark; --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; }
+  :root { color-scheme: dark; --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff; }
   body { margin:0; font:14px/1.5 system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--fg); }
   header { padding:14px 20px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; background:var(--card); }
   header h1 { margin:0; font-size:17px; }
   nav button { background:transparent; color:var(--muted); border:1px solid transparent; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:13px; }
   nav button.active, nav button:hover { color:var(--fg); border-color:var(--border); background:#21262d; }
   main { max-width:1180px; margin:0 auto; padding:20px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:20px; }
   .stat { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
   .stat .v { font-size:22px; font-weight:700; color:var(--accent); }
   .stat .k { font-size:12px; color:var(--muted); }
-  input, select { background:#0d1117; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:7px 10px; }
+  input { background:#0d1117; color:var(--fg); border:1px solid var(--border); border-radius:6px; padding:7px 10px; }
   button.primary { background:#238636; color:#fff; border:none; border-radius:6px; padding:7px 14px; cursor:pointer; font-weight:600; }
   table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--border); border-radius:8px; overflow:hidden; }
   th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; font-size:13px; }
@@ -38,10 +38,11 @@ const EXPLORER_HTML = `<!doctype html>
   <h1>Ontomatron <span class="tag">SCOPE/SCION + SQLite3</span></h1>
   <nav id="tabs">
     <button data-tab="overview" class="active">Overview</button>
+    <button data-tab="schema">Schema</button>
     <button data-tab="entities">Entities</button>
-    <button data-tab="timeline">Timeline</button>
-    <button data-tab="ledger">Ledger</button>
-    <button data-tab="ask">Ask the Mayor</button>
+    <button data-tab="events">Events</button>
+    <button data-tab="attributes">Attributes</button>
+    <button data-tab="ask">Ask</button>
     <button data-tab="audit">SCION Audit</button>
   </nav>
 </header>
@@ -63,22 +64,24 @@ async function render(tab) {
     const s = await j('/api/stats');
     app.innerHTML = \`
       <div class="grid">
-        <div class="stat"><div class="v">\${s.chapters}</div><div class="k">Chapters</div></div>
+        <div class="stat"><div class="v">\${s.documents}</div><div class="k">Documents</div></div>
+        <div class="stat"><div class="v">\${s.sections}</div><div class="k">Sections</div></div>
         <div class="stat"><div class="v">\${s.active_entities}</div><div class="k">Active Entities</div></div>
-        <div class="stat"><div class="v">\${s.entity_aliases}</div><div class="k">Aliases & Disguises</div></div>
         <div class="stat"><div class="v">\${s.relations}</div><div class="k">Relations</div></div>
         <div class="stat"><div class="v">\${s.events}</div><div class="k">Events</div></div>
-        <div class="stat"><div class="v">\${s.ledger_entries}</div><div class="k">Ledger Entries</div></div>
+        <div class="stat"><div class="v">\${s.attributes}</div><div class="k">Attributes</div></div>
         <div class="stat"><div class="v">\${((s.provenance_verify_rate||0)*100).toFixed(1)}%</div><div class="k">Quote Verification</div></div>
       </div>
-      <h3>Document</h3>
-      <pre>\${esc(JSON.stringify(s.document, null, 2))}</pre>
       <h3>Active Ontology</h3>
-      <pre>\${esc(JSON.stringify(s.ontology, null, 2))}</pre>\`;
+      <pre>\${esc(JSON.stringify(s.ontology, null, 2))}</pre>
+      <h3>Chunk Statuses</h3>
+      <pre>\${esc(JSON.stringify(s.chunk_statuses, null, 2))}</pre>\`;
+  } else if (tab === 'schema') {
+    const sc = await j('/api/schema');
+    app.innerHTML = '<h3>Active Schema (' + esc(sc?.stage || 'none') + ')</h3><pre>' + esc(JSON.stringify(sc, null, 2)) + '</pre>';
   } else if (tab === 'entities') {
     const rows = await j('/api/entities?limit=150');
-    app.innerHTML = \`<div class="row"><input id="eq" placeholder="Search entity or alias..." /><button class="primary" id="ebtn">Filter</button></div>
-      <div id="etbl"></div>\`;
+    app.innerHTML = \`<div class="row"><input id="eq" placeholder="Search entity or alias..." /><button class="primary" id="ebtn">Filter</button></div><div id="etbl"></div>\`;
     const draw = (list) => {
       document.getElementById('etbl').innerHTML = \`<table><thead><tr><th>Name</th><th>Type</th><th>Aliases</th><th>Rels</th><th>Events</th></tr></thead><tbody>\`
         + list.map(e => \`<tr><td><a href="#" data-id="\${e.id}" style="color:var(--accent)">\${esc(e.canonical_name)}</a></td><td><span class="tag">\${esc(e.entity_type)}</span></td><td>\${esc(e.aliases||'')}</td><td>\${e.relation_count}</td><td>\${e.event_count}</td></tr>\`).join('')
@@ -91,22 +94,22 @@ async function render(tab) {
     };
     draw(rows);
     document.getElementById('ebtn').onclick = async () => draw(await j('/api/entities?limit=150&q=' + encodeURIComponent(document.getElementById('eq').value)));
-  } else if (tab === 'timeline') {
+  } else if (tab === 'events') {
     const rows = await j('/api/events?limit=150');
-    app.innerHTML = \`<table><thead><tr><th>Chapter</th><th>Type</th><th>Title</th><th>Location</th><th>Epistemic</th><th>Quote</th></tr></thead><tbody>\`
-      + rows.map(r => \`<tr><td>\${esc(r.chapter_label)} L\${r.start_line||''}</td><td><span class="tag">\${esc(r.event_type)}</span></td><td><b>\${esc(r.title)}</b><br/><span style="color:var(--muted)">\${esc(r.summary||'')}</span></td><td>\${esc(r.location_text||'')}</td><td>\${esc(r.epistemic_status)}</td><td>\${esc(r.evidence_quote||'')}</td></tr>\`).join('')
+    app.innerHTML = \`<table><thead><tr><th>Section</th><th>Type</th><th>Title</th><th>Epistemic</th><th>Quote</th></tr></thead><tbody>\`
+      + rows.map(r => \`<tr><td>\${esc(r.section_label)} L\${r.start_line||''}</td><td><span class="tag">\${esc(r.event_type)}</span></td><td><b>\${esc(r.title)}</b><br/><span style="color:var(--muted)">\${esc(r.summary||'')}</span></td><td>\${esc(r.epistemic_status)}</td><td>\${esc(r.evidence_quote||'')}</td></tr>\`).join('')
       + \`</tbody></table>\`;
-  } else if (tab === 'ledger') {
-    const rows = await j('/api/ledger?limit=150');
-    app.innerHTML = \`<table><thead><tr><th>Chapter</th><th>Type</th><th>Amount</th><th>Description</th><th>Parties</th><th>Quote</th></tr></thead><tbody>\`
-      + rows.map(r => \`<tr><td>\${esc(r.chapter_label)} L\${r.start_line||''}</td><td><span class="tag">\${esc(r.entry_type)}</span></td><td>\${r.amount!=null?esc(r.amount+' '+(r.currency||'USD')):''}</td><td>\${esc(r.description)}</td><td>\${esc([r.payer,r.payee,r.holder,r.subject].filter(Boolean).join(' / '))}</td><td>\${esc(r.evidence_quote||'')}</td></tr>\`).join('')
+  } else if (tab === 'attributes') {
+    const rows = await j('/api/attributes?limit=150');
+    app.innerHTML = \`<table><thead><tr><th>Section</th><th>Entity</th><th>Key</th><th>Value</th><th>Unit</th><th>Epistemic</th></tr></thead><tbody>\`
+      + rows.map(r => \`<tr><td>\${esc(r.section_label)} L\${r.start_line||''}</td><td>\${esc(r.entity)}</td><td><span class="tag">\${esc(r.attr_key)}</span></td><td>\${esc(r.attr_value)}</td><td>\${esc(r.unit||'')}</td><td>\${esc(r.epistemic_status)}</td></tr>\`).join('')
       + \`</tbody></table>\`;
   } else if (tab === 'ask') {
-    app.innerHTML = \`<div class="row"><input id="aq" style="flex:1;min-width:300px" placeholder="Ask the Mayor's System of Record..." /><button class="primary" id="abtn">Ask</button></div><pre id="aout">Answers are strictly grounded in SQLite tool calls with chapter/line citations.</pre>\`;
+    app.innerHTML = \`<div class="row"><input id="aq" style="flex:1;min-width:300px" placeholder="Ask a grounded question against the SQLite knowledge graph..." /><button class="primary" id="abtn">Ask</button></div><pre id="aout">Answers are strictly grounded in read-only SQLite tool calls with section/line citations.</pre>\`;
     document.getElementById('abtn').onclick = async () => {
       const q = document.getElementById('aq').value.trim();
       if (!q) return;
-      document.getElementById('aout').textContent = 'Querying local Qwen4 + SQLite...';
+      document.getElementById('aout').textContent = 'Querying LLM + SQLite...';
       const r = await j('/api/ask', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ question: q }) });
       document.getElementById('aout').textContent = r.answer + '\\n\\n---\\nTools: ' + JSON.stringify(r.toolCalls, null, 2);
     };
@@ -153,6 +156,10 @@ export function startHttpServer({ store, engine, llm, host = '127.0.0.1', port =
         sendJson(res, 200, store.getActiveOntology());
         return;
       }
+      if (req.method === 'GET' && p === '/api/documents') {
+        sendJson(res, 200, engine.listDocuments());
+        return;
+      }
       if (req.method === 'GET' && p === '/api/entities') {
         sendJson(res, 200, engine.listEntities({
           type: url.searchParams.get('type'),
@@ -167,9 +174,19 @@ export function startHttpServer({ store, engine, llm, host = '127.0.0.1', port =
         sendJson(res, d ? 200 : 404, d || { error: 'Not found' });
         return;
       }
+      if (req.method === 'GET' && p === '/api/relations') {
+        sendJson(res, 200, engine.queryRelations({
+          subject: url.searchParams.get('subject'),
+          predicate: url.searchParams.get('predicate'),
+          object: url.searchParams.get('object'),
+          epistemic: url.searchParams.get('epistemic'),
+          limit: url.searchParams.get('limit') || 100,
+        }));
+        return;
+      }
       if (req.method === 'GET' && p === '/api/events') {
-        sendJson(res, 200, engine.getTimeline({
-          chapter: url.searchParams.get('chapter'),
+        sendJson(res, 200, engine.queryEvents({
+          section: url.searchParams.get('section'),
           entity: url.searchParams.get('entity'),
           eventType: url.searchParams.get('type'),
           q: url.searchParams.get('q'),
@@ -177,16 +194,15 @@ export function startHttpServer({ store, engine, llm, host = '127.0.0.1', port =
         }));
         return;
       }
-      if (req.method === 'GET' && p === '/api/ledger') {
-        sendJson(res, 200, engine.getLedger({
-          entryType: url.searchParams.get('type'),
+      if (req.method === 'GET' && p === '/api/attributes') {
+        sendJson(res, 200, engine.queryAttributes({
           entity: url.searchParams.get('entity'),
+          key: url.searchParams.get('key'),
+          minValue: url.searchParams.get('min'),
+          maxValue: url.searchParams.get('max'),
+          unit: url.searchParams.get('unit'),
           limit: url.searchParams.get('limit') || 150,
         }));
-        return;
-      }
-      if (req.method === 'GET' && p === '/api/gazetteer') {
-        sendJson(res, 200, engine.getGazetteer({ q: url.searchParams.get('q'), limit: url.searchParams.get('limit') || 100 }));
         return;
       }
       if (req.method === 'GET' && p === '/api/path') {
@@ -209,7 +225,7 @@ export function startHttpServer({ store, engine, llm, host = '127.0.0.1', port =
           sendJson(res, 400, { error: 'Missing question' });
           return;
         }
-        const out = await askMayor({ llm, engine, question: body.question, effort: qaEffort });
+        const out = await askGraph({ llm, engine, question: body.question, effort: qaEffort });
         sendJson(res, 200, out);
         return;
       }

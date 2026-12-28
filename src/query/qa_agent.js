@@ -1,15 +1,24 @@
 /**
- * Grounded "Mayor's System of Record" Q&A Agent backed by read-only SQLite tools.
- * Never relies on outside memory of the book; every claim must cite chapter + line numbers
- * from tool outputs, and missing information must return "Not recorded in the dataset."
+ * Domain-agnostic, tool-grounded System-of-Record Q&A Agent backed by read-only SQLite tools.
+ * Inspects the active induced/fused ontology dynamically via `get_schema`; never relies on
+ * outside memory. Every claim cites [<section_label>, L###] and missing data returns
+ * "Not recorded in the dataset."
  */
 
-const MAYOR_TOOLS = [
+const QA_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'get_schema',
+      description: 'Inspect the active induced/fused ontology schema (entity_types, relation_types, event_types and roles) stored in this database.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
   {
     type: 'function',
     function: {
       name: 'search_entities',
-      description: 'Search entities by type (Person, Place, Organization, AliasOrPersona, VesselOrVehicle, ObjectOrArtifact, FinancialAsset, ClaimOrRumor) and/or name substring.',
+      description: 'Search entities by type and/or name or alias substring.',
       parameters: {
         type: 'object',
         properties: {
@@ -24,7 +33,7 @@ const MAYOR_TOOLS = [
     type: 'function',
     function: {
       name: 'get_dossier',
-      description: 'Get the full record dossier for an entity (aliases/disguises, attributes, relations, events, ledger entries, chapter/line citations).',
+      description: 'Get the full dossier for an entity (aliases, attributes, outgoing/incoming relations, events, citations).',
       parameters: {
         type: 'object',
         properties: { name_or_id: { type: 'string' } },
@@ -35,12 +44,29 @@ const MAYOR_TOOLS = [
   {
     type: 'function',
     function: {
-      name: 'query_events',
-      description: 'Query the chronological event log by chapter, entity, event_type, or keyword.',
+      name: 'query_relations',
+      description: 'Filter relations by subject, predicate, object, or epistemic_status.',
       parameters: {
         type: 'object',
         properties: {
-          chapter: { type: 'string' },
+          subject: { type: 'string' },
+          predicate: { type: 'string' },
+          object: { type: 'string' },
+          epistemic: { type: 'string' },
+          limit: { type: 'integer' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'query_events',
+      description: 'Query events ordered chronologically/by section, filtered by section, entity, event_type, or keyword.',
+      parameters: {
+        type: 'object',
+        properties: {
+          section: { type: 'string' },
           entity: { type: 'string' },
           event_type: { type: 'string' },
           q: { type: 'string' },
@@ -52,26 +78,18 @@ const MAYOR_TOOLS = [
   {
     type: 'function',
     function: {
-      name: 'query_ledger',
-      description: 'Query the financial, bounty, estate, trust, sale, gift, and theft ledger.',
+      name: 'query_attributes',
+      description: 'Query structured entity attributes (measurements, dates, quantities, statuses) with optional numeric/unit filters.',
       parameters: {
         type: 'object',
         properties: {
-          entry_type: { type: 'string' },
           entity: { type: 'string' },
+          key: { type: 'string' },
+          min_value: { type: 'number' },
+          max_value: { type: 'number' },
+          unit: { type: 'string' },
           limit: { type: 'integer' },
         },
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'get_gazetteer',
-      description: 'List places and vessels with event counts and spatial hierarchy links.',
-      parameters: {
-        type: 'object',
-        properties: { q: { type: 'string' }, limit: { type: 'integer' } },
       },
     },
   },
@@ -95,7 +113,7 @@ const MAYOR_TOOLS = [
     type: 'function',
     function: {
       name: 'search_text',
-      description: 'Full-text FTS5 search across raw book chunks, entities, events, and verbatim provenance quotes.',
+      description: 'Full-text FTS5 search across raw source chunks, entities, events, and verbatim provenance quotes.',
       parameters: {
         type: 'object',
         properties: { query: { type: 'string' }, limit: { type: 'integer' } },
@@ -117,43 +135,61 @@ const MAYOR_TOOLS = [
   },
 ];
 
-const MAYOR_SYSTEM_PROMPT = `You are the Municipal Records Archivist for Ontomatron, answering questions for the Mayor using the SQLite database as the SOLE system of record.
+const QA_SYSTEM_PROMPT = `You are the System-of-Record Archivist for Ontomatron, answering questions using the SQLite knowledge graph as the SOLE source of truth.
 STRICT RULES:
-1. ALWAYS call tools to inspect the database before answering. Do NOT answer from outside memory of the book.
-2. Cite exact chapter labels and line numbers (e.g., [CHAPTER I, L412]) and short verbatim quotes whenever available.
-3. Explicitly distinguish observed_fact from hearsay/rumor, lie_or_disguise, superstition, and plan_or_intent.
-4. If the requested fact is NOT present in the database/text (for example, property tax rates or an unstated birth year), state clearly: "Not recorded in the dataset."
-5. Keep answers concise, structured, factual, and directly responsive to the Mayor's question.
-6. Aim to gather evidence in 2-5 efficient queries (combining SQL joins where helpful) rather than many small calls, then write a concise, complete answer citing [CHAPTER X, L###].
+1. ALWAYS call tools to inspect the database before answering. Never rely on outside memory.
+2. Call get_schema first if you are unsure what entity types, predicates, or event types exist in this dataset.
+3. Cite exact section labels and line numbers (e.g., [SECTION 1, L42]) and short verbatim quotes whenever available.
+4. Clearly distinguish epistemic_status values: observed_fact, reported_or_hearsay, contested_or_false, and hypothetical_or_planned.
+5. If a requested fact is absent from the database/text, state clearly: "Not recorded in the dataset."
+6. Aim to gather evidence in 2-5 efficient queries (combining SQL joins where helpful), then write a concise, complete, well-cited final answer.
 
-Key SQL tables if using run_readonly_sql:
-entities(id, canonical_name, entity_type, description, legal_status, merged_into_id),
-entity_aliases(entity_id, alias, alias_kind, context_chapter_id, evidence_quote),
-entity_attributes(entity_id, attr_key, attr_value, numeric_value, chapter_id, epistemic_status, start_line),
-relations(subject_id, predicate, object_id, time_ref, chapter_id, epistemic_status, evidence_quote, start_line),
-events(id, event_type, title, summary, location_text, time_expression, time_order_index, chapter_id, epistemic_status, outcome, evidence_quote, start_line),
+Core SQL tables:
+documents(id, source_path, format, title, total_lines, total_words),
+sections(id, document_id, section_index, label, title, start_line, end_line),
+entities(id, canonical_name, entity_type, subtype, description, properties_json, merged_into_id),
+entity_aliases(entity_id, alias, alias_kind, context_section_id, evidence_quote),
+entity_attributes(entity_id, attr_key, attr_value, value_type, numeric_value, unit, section_id, epistemic_status, start_line),
+relations(subject_id, predicate, object_id, object_literal, time_ref, section_id, epistemic_status, evidence_quote, start_line),
+events(id, event_type, title, summary, location_text, time_expression, time_order_index, section_id, epistemic_status, outcome, evidence_quote, start_line),
 event_arguments(event_id, role, entity_id, literal_value),
-ledger_entries(entry_type, amount, currency, description, payer_entity_id, payee_entity_id, holder_entity_id, subject_entity_id, chapter_id, epistemic_status, evidence_quote, start_line),
-chapters(id, chapter_index, label, title, start_line, end_line).`;
+provenance(record_table, record_id, chunk_id, section_id, quote, verified_in_chunk, start_line, end_line).`;
 
 function executeTool(engine, name, args) {
   switch (name) {
+    case 'get_schema': {
+      const ont = engine.store.getActiveOntology();
+      return ont ? { version: ont.version_name, stage: ont.stage, ...ont.schema } : { error: 'No active ontology loaded.' };
+    }
     case 'search_entities':
       return engine.listEntities({ type: args.type, q: args.q, limit: args.limit ?? 30 });
     case 'get_dossier':
       return engine.getDossier(args.name_or_id) || { error: `No entity found matching "${args.name_or_id}"` };
+    case 'query_relations':
+      return engine.queryRelations({
+        subject: args.subject ?? null,
+        predicate: args.predicate ?? null,
+        object: args.object ?? null,
+        epistemic: args.epistemic ?? null,
+        limit: args.limit ?? 80,
+      });
     case 'query_events':
-      return engine.getTimeline({
-        chapter: args.chapter ?? null,
+      return engine.queryEvents({
+        section: args.section ?? null,
         entity: args.entity ?? null,
         eventType: args.event_type ?? null,
         q: args.q ?? null,
         limit: args.limit ?? 40,
       });
-    case 'query_ledger':
-      return engine.getLedger({ entryType: args.entry_type ?? null, entity: args.entity ?? null, limit: args.limit ?? 60 });
-    case 'get_gazetteer':
-      return engine.getGazetteer({ q: args.q ?? null, limit: args.limit ?? 60 });
+    case 'query_attributes':
+      return engine.queryAttributes({
+        entity: args.entity ?? null,
+        key: args.key ?? null,
+        minValue: args.min_value ?? null,
+        maxValue: args.max_value ?? null,
+        unit: args.unit ?? null,
+        limit: args.limit ?? 80,
+      });
     case 'find_shortest_path':
       return engine.findShortestPath(args.from_entity, args.to_entity, args.max_depth ?? 5);
     case 'search_text':
@@ -165,9 +201,9 @@ function executeTool(engine, name, args) {
   }
 }
 
-export async function askMayor({ llm, engine, question, maxSteps = 10, effort = 'low' }) {
+export async function askGraph({ llm, engine, question, maxSteps = 10, effort = 'low' }) {
   const messages = [
-    { role: 'system', content: MAYOR_SYSTEM_PROMPT },
+    { role: 'system', content: QA_SYSTEM_PROMPT },
     { role: 'user', content: question },
   ];
   const toolCallsLog = [];
@@ -182,7 +218,7 @@ export async function askMayor({ llm, engine, question, maxSteps = 10, effort = 
       temperature: 0.15,
       max_tokens: 6144,
       reasoning_effort: effort,
-      tools: MAYOR_TOOLS,
+      tools: QA_TOOLS,
     });
     totalPrompt += resp.usage.promptTokens;
     totalCached += resp.usage.cachedTokens;
@@ -198,11 +234,9 @@ export async function askMayor({ llm, engine, question, maxSteps = 10, effort = 
           usage: { promptTokens: totalPrompt, cachedTokens: totalCached, completionTokens: totalCompletion },
         };
       }
-      // Empty final content (e.g., all tokens went into thinking); force a clean synthesis below
       break;
     }
 
-    // Preserve reasoning_content for strix-qwen4 multi-turn tool calls
     const assistantMsg = {
       role: 'assistant',
       content: resp.content || null,
@@ -244,10 +278,9 @@ export async function askMayor({ llm, engine, question, maxSteps = 10, effort = 
     }
   }
 
-  // Guaranteed final synthesis pass when all tool steps were consumed (no tools allowed)
   messages.push({
     role: 'user',
-    content: 'You have collected the database records above. Now write the complete, concise, well-cited final answer for the Mayor using ONLY those tool results. Cite [CHAPTER X, L###].',
+    content: 'You have collected the database records above. Now write the complete, concise, well-cited final answer using ONLY those tool results. Cite [<section_label>, L###].',
   });
   const synth = await llm.chatCompletion({
     messages,

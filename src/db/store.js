@@ -70,24 +70,26 @@ export class OntoStore {
 
   // --- Corpus ---
   upsertDocument(doc) {
-    const existing = this.db.prepare('SELECT id FROM documents WHERE file_path = ?').get(doc.filePath);
+    const sourcePath = doc.sourcePath || doc.filePath;
+    const metadataJson = doc.metadata ? JSON.stringify(doc.metadata) : (doc.metadataJson || null);
+    const existing = this.db.prepare('SELECT id FROM documents WHERE source_path = ?').get(sourcePath);
     if (existing) {
       this.db.prepare(`
         UPDATE documents
-        SET title = ?, author = ?, setting_note = ?, time_note = ?, total_lines = ?, total_words = ?, sha256 = ?, ingested_at = datetime('now')
+        SET format = ?, title = ?, metadata_json = ?, total_lines = ?, total_words = ?, sha256 = ?, ingested_at = datetime('now')
         WHERE id = ?
       `).run(...bindArgs([
-        doc.title, doc.author, doc.settingNote, doc.timeNote,
-        doc.totalLines, doc.totalWords, doc.sha256, existing.id,
+        doc.format || 'txt', doc.title || null, metadataJson,
+        doc.totalLines || 0, doc.totalWords || 0, doc.sha256, existing.id,
       ]));
       return existing.id;
     }
     const res = this.db.prepare(`
-      INSERT INTO documents (file_path, title, author, setting_note, time_note, total_lines, total_words, sha256)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO documents (source_path, format, title, metadata_json, total_lines, total_words, sha256)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(...bindArgs([
-      doc.filePath, doc.title, doc.author, doc.settingNote, doc.timeNote,
-      doc.totalLines, doc.totalWords, doc.sha256,
+      sourcePath, doc.format || 'txt', doc.title || null, metadataJson,
+      doc.totalLines || 0, doc.totalWords || 0, doc.sha256,
     ]));
     return Number(res.lastInsertRowid);
   }
@@ -96,74 +98,97 @@ export class OntoStore {
     return this.db.prepare('SELECT * FROM documents ORDER BY id DESC LIMIT 1').get() || null;
   }
 
-  storeChaptersAndChunks(documentId, chapters, chunks) {
+  listDocuments() {
+    return this.db.prepare('SELECT * FROM documents ORDER BY id ASC').all();
+  }
+
+  storeSectionsAndChunks(documentId, sections, chunks) {
     return this.withTransaction(() => {
       const existingChunkCount = this.db.prepare('SELECT COUNT(*) AS c FROM chunks WHERE document_id = ?').get(documentId).c;
       if (existingChunkCount > 0) {
-        // Idempotent: ensure chapter metadata stays intact without wiping extraction progress
-        return { insertedChapters: 0, insertedChunks: 0, reused: true };
+        return { insertedSections: 0, insertedChunks: 0, reused: true };
       }
-      const insertChapter = this.db.prepare(`
-        INSERT INTO chapters (document_id, chapter_index, label, title, start_line, end_line, start_char, end_char, word_count)
+
+      const insertSection = this.db.prepare(`
+        INSERT INTO sections (document_id, section_index, label, title, start_line, end_line, start_char, end_char, word_count)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
-      const chapterIdByIndex = new Map();
-      for (const ch of chapters) {
-        const res = insertChapter.run(...bindArgs([
-          documentId, ch.chapterIndex, ch.label, ch.title,
-          ch.startLine, ch.endLine, ch.startChar, ch.endChar, ch.wordCount,
+      const sectionIdByIndex = new Map();
+      for (const sec of sections) {
+        const res = insertSection.run(...bindArgs([
+          documentId, sec.sectionIndex, sec.label, sec.title || null,
+          sec.startLine, sec.endLine, sec.startChar, sec.endChar, sec.wordCount || 0,
         ]));
-        chapterIdByIndex.set(ch.chapterIndex, Number(res.lastInsertRowid));
+        sectionIdByIndex.set(sec.sectionIndex, Number(res.lastInsertRowid));
       }
 
       const insertChunk = this.db.prepare(`
-        INSERT INTO chunks (document_id, chapter_id, chunk_index, chunk_key, start_line, end_line, start_char, end_char, word_count, sha256, text, status)
+        INSERT INTO chunks (document_id, section_id, chunk_index, chunk_key, start_line, end_line, start_char, end_char, word_count, sha256, text, status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
       `);
       const insertChunkFts = this.db.prepare(`
-        INSERT INTO chunks_fts (chunk_id, chapter_label, text) VALUES (?, ?, ?)
+        INSERT INTO chunks_fts (chunk_id, section_label, text) VALUES (?, ?, ?)
       `);
       for (const ck of chunks) {
-        const chapterId = chapterIdByIndex.get(ck.chapterIndex);
+        const sectionId = sectionIdByIndex.get(ck.sectionIndex);
+        const key = ck.chunkKey.startsWith('d') ? ck.chunkKey : `d${documentId}_${ck.chunkKey}`;
         const res = insertChunk.run(...bindArgs([
-          documentId, chapterId, ck.chunkIndex, ck.chunkKey,
+          documentId, sectionId, ck.chunkIndex, key,
           ck.startLine, ck.endLine, ck.startChar, ck.endChar,
           ck.wordCount, ck.sha256, ck.text,
         ]));
-        insertChunkFts.run(Number(res.lastInsertRowid), ck.chapterLabel, ck.text);
+        insertChunkFts.run(Number(res.lastInsertRowid), ck.sectionLabel, ck.text);
       }
-      return { insertedChapters: chapters.length, insertedChunks: chunks.length, reused: false };
+      return { insertedSections: sections.length, insertedChunks: chunks.length, reused: false };
     });
   }
 
-  getChunks(documentId, { status = null, maxChapterIndex = null, onlyChapterIndex = null } = {}) {
-    const clauses = ['ck.document_id = ?'];
-    const params = [documentId];
+  getChunks(documentId = null, { status = null, maxSectionIndex = null, onlySectionIndex = null } = {}) {
+    const clauses = ['1=1'];
+    const params = [];
+    if (documentId !== null && documentId !== undefined) {
+      clauses.push('ck.document_id = ?');
+      params.push(documentId);
+    }
     if (status) {
       clauses.push('ck.status = ?');
       params.push(status);
     }
-    if (maxChapterIndex !== null && maxChapterIndex !== undefined) {
-      clauses.push('ch.chapter_index <= ?');
-      params.push(maxChapterIndex);
+    if (maxSectionIndex !== null && maxSectionIndex !== undefined) {
+      clauses.push('s.section_index <= ?');
+      params.push(maxSectionIndex);
     }
-    if (onlyChapterIndex !== null && onlyChapterIndex !== undefined) {
-      clauses.push('ch.chapter_index = ?');
-      params.push(onlyChapterIndex);
+    if (onlySectionIndex !== null && onlySectionIndex !== undefined) {
+      clauses.push('s.section_index = ?');
+      params.push(onlySectionIndex);
     }
     return this.db.prepare(`
-      SELECT ck.*, ch.chapter_index, ch.label AS chapter_label, ch.title AS chapter_title
+      SELECT ck.*, s.section_index, s.label AS section_label, s.title AS section_title,
+             d.title AS document_title, d.format AS document_format
       FROM chunks ck
-      JOIN chapters ch ON ch.id = ck.chapter_id
+      JOIN sections s ON s.id = ck.section_id
+      JOIN documents d ON d.id = ck.document_id
       WHERE ${clauses.join(' AND ')}
-      ORDER BY ck.chunk_index ASC
+      ORDER BY ck.document_id ASC, ck.chunk_index ASC
     `).all(...params);
   }
 
-  getChapters(documentId) {
+  getAllChunks(opts = {}) {
+    return this.getChunks(opts.documentId ?? null, opts);
+  }
+
+  getSections(documentId = null) {
+    if (documentId !== null && documentId !== undefined) {
+      return this.db.prepare(`
+        SELECT * FROM sections WHERE document_id = ? ORDER BY section_index ASC
+      `).all(documentId);
+    }
     return this.db.prepare(`
-      SELECT * FROM chapters WHERE document_id = ? ORDER BY chapter_index ASC
-    `).all(documentId);
+      SELECT s.*, d.title AS document_title
+      FROM sections s
+      JOIN documents d ON d.id = s.document_id
+      ORDER BY s.document_id ASC, s.section_index ASC
+    `).all();
   }
 
   updateChunkStatus(chunkId, status, errorMessage = null) {
@@ -289,10 +314,7 @@ export class OntoStore {
       SELECT * FROM ontology_versions ORDER BY id DESC LIMIT 1
     `).get();
     if (!row) return null;
-    return {
-      ...row,
-      schema: JSON.parse(row.schema_json),
-    };
+    return { ...row, schema: JSON.parse(row.schema_json) };
   }
 
   getOntologyByStage(stage) {
@@ -335,39 +357,45 @@ export class OntoStore {
   }
 
   // --- Knowledge Graph Entities & Merges ---
-  upsertEntity({ canonicalName, entityType, subtype = null, description = null, legalStatus = null, firstChunkId = null, confidence = 0.85 }) {
+  upsertEntity({ canonicalName, entityType = 'Entity', subtype = null, description = null, properties = null, firstChunkId = null, confidence = 0.85 }) {
     const cleanName = String(canonicalName || '').trim();
     const normName = normalizeKey(cleanName);
     if (!normName) return null;
-    const type = String(entityType || 'Person').trim() || 'Person';
+    const type = String(entityType || 'Entity').trim() || 'Entity';
+    const propsJson = properties ? JSON.stringify(properties) : null;
 
-    // Exact match (follow merge pointer if already merged)
-    let row = this.db.prepare(`
+    const row = this.db.prepare(`
       SELECT * FROM entities WHERE normalized_name = ? AND entity_type = ?
     `).get(normName, type);
 
     if (row) {
       const targetId = this.resolveEntityId(row.id);
-      if (description || legalStatus || subtype) {
+      if (description || propsJson || subtype) {
         const cur = this.db.prepare('SELECT * FROM entities WHERE id = ?').get(targetId);
         const newDesc = description && (!cur.description || description.length > cur.description.length)
           ? description : cur.description;
-        const newLegal = legalStatus && (!cur.legal_status || legalStatus.length > cur.legal_status.length)
-          ? legalStatus : cur.legal_status;
+        let newProps = cur.properties_json;
+        if (properties && typeof properties === 'object') {
+          try {
+            const merged = { ...(cur.properties_json ? JSON.parse(cur.properties_json) : {}), ...properties };
+            newProps = JSON.stringify(merged);
+          } catch {
+            newProps = propsJson;
+          }
+        }
         const newSub = cur.subtype || subtype;
         this.db.prepare(`
-          UPDATE entities SET description = ?, legal_status = ?, subtype = ? WHERE id = ?
-        `).run(...bindArgs([newDesc, newLegal, newSub, targetId]));
+          UPDATE entities SET description = ?, properties_json = ?, subtype = ? WHERE id = ?
+        `).run(...bindArgs([newDesc, newProps, newSub, targetId]));
       }
       return targetId;
     }
 
-    // Check alias table for exact alias match of same type
     const aliasHit = this.db.prepare(`
-      SELECT e.id, e.merged_into_id
+      SELECT e.id
       FROM entity_aliases a
       JOIN entities e ON e.id = a.entity_id
-      WHERE a.normalized_alias = ? AND e.entity_type = ? AND a.alias_kind IN ('nickname', 'spelling_variant', 'title')
+      WHERE a.normalized_alias = ? AND e.entity_type = ?
       LIMIT 1
     `).get(normName, type);
     if (aliasHit) {
@@ -375,9 +403,9 @@ export class OntoStore {
     }
 
     const res = this.db.prepare(`
-      INSERT INTO entities (canonical_name, normalized_name, entity_type, subtype, description, legal_status, first_chunk_id, confidence)
+      INSERT INTO entities (canonical_name, normalized_name, entity_type, subtype, description, properties_json, first_chunk_id, confidence)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(...bindArgs([cleanName, normName, type, subtype, description, legalStatus, firstChunkId, confidence]));
+    `).run(...bindArgs([cleanName, normName, type, subtype, description, propsJson, firstChunkId, confidence]));
     return Number(res.lastInsertRowid);
   }
 
@@ -393,24 +421,23 @@ export class OntoStore {
     return entityId;
   }
 
-  addAlias({ entityId, alias, aliasKind = 'nickname', contextChapterId = null, chunkId = null, evidenceQuote = null }) {
+  addAlias({ entityId, alias, aliasKind = 'alias', contextSectionId = null, chunkId = null, evidenceQuote = null }) {
     const clean = String(alias || '').trim();
     const norm = normalizeKey(clean);
     if (!norm || !entityId) return;
-    const allowedKinds = new Set(['nickname', 'title', 'disguise', 'false_identity', 'spelling_variant', 'descriptor']);
-    const kind = allowedKinds.has(aliasKind) ? aliasKind : 'nickname';
+    const kind = String(aliasKind || 'alias').trim().toLowerCase() || 'alias';
     this.db.prepare(`
-      INSERT OR IGNORE INTO entity_aliases (entity_id, alias, normalized_alias, alias_kind, context_chapter_id, chunk_id, evidence_quote)
+      INSERT OR IGNORE INTO entity_aliases (entity_id, alias, normalized_alias, alias_kind, context_section_id, chunk_id, evidence_quote)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(...bindArgs([entityId, clean, norm, kind, contextChapterId, chunkId, evidenceQuote]));
+    `).run(...bindArgs([entityId, clean, norm, kind, contextSectionId, chunkId, evidenceQuote]));
   }
 
-  addProvenance({ recordTable, recordId, chunkId, chapterId, quote, verifiedInChunk, startLine, endLine }) {
+  addProvenance({ recordTable, recordId, chunkId, sectionId, quote, verifiedInChunk, startLine, endLine }) {
     if (!quote) return null;
     const res = this.db.prepare(`
-      INSERT INTO provenance (record_table, record_id, chunk_id, chapter_id, quote, verified_in_chunk, start_line, end_line)
+      INSERT INTO provenance (record_table, record_id, chunk_id, section_id, quote, verified_in_chunk, start_line, end_line)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(...bindArgs([recordTable, recordId, chunkId, chapterId, quote, !!verifiedInChunk, startLine, endLine]));
+    `).run(...bindArgs([recordTable, recordId, chunkId, sectionId, quote, !!verifiedInChunk, startLine, endLine]));
     const id = Number(res.lastInsertRowid);
     this.db.prepare(`
       INSERT INTO provenance_fts (provenance_id, record_table, record_id, quote) VALUES (?, ?, ?, ?)
@@ -428,54 +455,51 @@ export class OntoStore {
       const tgtRow = this.db.prepare('SELECT * FROM entities WHERE id = ?').get(tgt);
       if (!srcRow || !tgtRow) return { merged: false };
 
-      // Move source canonical name onto target as alias
       this.addAlias({
         entityId: tgt,
         alias: srcRow.canonical_name,
-        aliasKind: 'spelling_variant',
+        aliasKind: 'merged_variant',
         chunkId: srcRow.first_chunk_id,
         evidenceQuote: `Merged from entity #${src} (${reason})`,
       });
 
-      // Copy aliases safely (IGNORE duplicates on UNIQUE constraint)
       const srcAliases = this.db.prepare('SELECT * FROM entity_aliases WHERE entity_id = ?').all(src);
       const insAlias = this.db.prepare(`
-        INSERT OR IGNORE INTO entity_aliases (entity_id, alias, normalized_alias, alias_kind, context_chapter_id, chunk_id, evidence_quote)
+        INSERT OR IGNORE INTO entity_aliases (entity_id, alias, normalized_alias, alias_kind, context_section_id, chunk_id, evidence_quote)
         VALUES (?, ?, ?, ?, ?, ?, ?)
       `);
       for (const a of srcAliases) {
-        insAlias.run(...bindArgs([tgt, a.alias, a.normalized_alias, a.alias_kind, a.context_chapter_id, a.chunk_id, a.evidence_quote]));
+        insAlias.run(...bindArgs([tgt, a.alias, a.normalized_alias, a.alias_kind, a.context_section_id, a.chunk_id, a.evidence_quote]));
       }
 
-      // Re-point foreign keys
       this.db.prepare('UPDATE entity_attributes SET entity_id = ? WHERE entity_id = ?').run(tgt, src);
       this.db.prepare('UPDATE relations SET subject_id = ? WHERE subject_id = ?').run(tgt, src);
       this.db.prepare('UPDATE relations SET object_id = ? WHERE object_id = ?').run(tgt, src);
       this.db.prepare('UPDATE events SET location_entity_id = ? WHERE location_entity_id = ?').run(tgt, src);
       this.db.prepare('UPDATE event_arguments SET entity_id = ? WHERE entity_id = ?').run(tgt, src);
-      this.db.prepare('UPDATE ledger_entries SET payer_entity_id = ? WHERE payer_entity_id = ?').run(tgt, src);
-      this.db.prepare('UPDATE ledger_entries SET payee_entity_id = ? WHERE payee_entity_id = ?').run(tgt, src);
-      this.db.prepare('UPDATE ledger_entries SET holder_entity_id = ? WHERE holder_entity_id = ?').run(tgt, src);
-      this.db.prepare('UPDATE ledger_entries SET subject_entity_id = ? WHERE subject_entity_id = ?').run(tgt, src);
-      this.db.prepare('UPDATE ledger_entries SET location_entity_id = ? WHERE location_entity_id = ?').run(tgt, src);
 
-      // Enrich target metadata if missing
       const mergedDesc = [tgtRow.description, srcRow.description]
         .filter(Boolean)
         .filter((v, i, arr) => arr.indexOf(v) === i)
         .join(' | ')
         .slice(0, 1200) || null;
-      const mergedLegal = tgtRow.legal_status || srcRow.legal_status || null;
-      this.db.prepare('UPDATE entities SET description = ?, legal_status = ? WHERE id = ?')
-        .run(...bindArgs([mergedDesc, mergedLegal, tgt]));
+      let mergedProps = tgtRow.properties_json || srcRow.properties_json || null;
+      if (tgtRow.properties_json && srcRow.properties_json) {
+        try {
+          mergedProps = JSON.stringify({ ...JSON.parse(srcRow.properties_json), ...JSON.parse(tgtRow.properties_json) });
+        } catch {
+          mergedProps = tgtRow.properties_json;
+        }
+      }
 
+      this.db.prepare('UPDATE entities SET description = ?, properties_json = ? WHERE id = ?')
+        .run(...bindArgs([mergedDesc, mergedProps, tgt]));
       this.db.prepare('UPDATE entities SET merged_into_id = ? WHERE id = ?').run(tgt, src);
       this.db.prepare(`
         INSERT INTO entity_merges (run_id, source_entity_id, target_entity_id, reason, similarity_score)
         VALUES (?, ?, ?, ?, ?)
       `).run(...bindArgs([runId, src, tgt, reason, similarityScore]));
 
-      // Remove self-loop relations introduced by merge
       this.db.prepare(`
         DELETE FROM relations
         WHERE subject_id = object_id AND predicate IN ('alias_of', 'same_as')

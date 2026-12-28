@@ -55,8 +55,8 @@ export function exportTurtle(store) {
 
   lines.push('', '# === Relations ===');
   const rels = db.prepare(`
-    SELECT r.*, ch.label AS chapter_label
-    FROM relations r LEFT JOIN chapters ch ON ch.id = r.chapter_id
+    SELECT r.*, s.label AS section_label
+    FROM relations r LEFT JOIN sections s ON s.id = r.section_id
     WHERE r.object_id IS NOT NULL ORDER BY r.id ASC
   `).all();
   for (const r of rels) {
@@ -65,8 +65,8 @@ export function exportTurtle(store) {
 
   lines.push('', '# === Events & Provenance ===');
   const events = db.prepare(`
-    SELECT ev.*, ch.label AS chapter_label
-    FROM events ev LEFT JOIN chapters ch ON ch.id = ev.chapter_id
+    SELECT ev.*, s.label AS section_label
+    FROM events ev LEFT JOIN sections s ON s.id = ev.section_id
     ORDER BY ev.time_order_index ASC
   `).all();
   for (const ev of events) {
@@ -75,7 +75,7 @@ export function exportTurtle(store) {
       `rdfs:label ${ttlStr(ev.title)}`,
       `onto:epistemicStatus ${ttlStr(ev.epistemic_status)}`,
     ];
-    if (ev.chapter_label) parts.push(`prov:hadPrimarySource ${ttlStr(`${ev.chapter_label}:${ev.start_line || 0}`)}`);
+    if (ev.section_label) parts.push(`prov:hadPrimarySource ${ttlStr(`${ev.section_label}:${ev.start_line || 0}`)}`);
     if (ev.evidence_quote) parts.push(`prov:value ${ttlStr(ev.evidence_quote)}`);
     lines.push(`res:ev${ev.id} ${parts.join(' ; ')} .`);
   }
@@ -88,20 +88,20 @@ export function exportJsonLd(store) {
   const activeOnt = store.getActiveOntology();
   const entities = db.prepare('SELECT * FROM entities WHERE merged_into_id IS NULL ORDER BY id ASC').all();
   const aliases = db.prepare('SELECT * FROM entity_aliases ORDER BY entity_id, id').all();
+  const attrs = db.prepare(`
+    SELECT ea.*, s.label AS section_label
+    FROM entity_attributes ea LEFT JOIN sections s ON s.id = ea.section_id
+    ORDER BY ea.id ASC
+  `).all();
   const rels = db.prepare(`
-    SELECT r.*, ch.label AS chapter_label
-    FROM relations r LEFT JOIN chapters ch ON ch.id = r.chapter_id
+    SELECT r.*, s.label AS section_label
+    FROM relations r LEFT JOIN sections s ON s.id = r.section_id
     ORDER BY r.id ASC
   `).all();
   const events = db.prepare(`
-    SELECT ev.*, ch.label AS chapter_label
-    FROM events ev LEFT JOIN chapters ch ON ch.id = ev.chapter_id
+    SELECT ev.*, s.label AS section_label
+    FROM events ev LEFT JOIN sections s ON s.id = ev.section_id
     ORDER BY ev.time_order_index ASC
-  `).all();
-  const ledger = db.prepare(`
-    SELECT l.*, ch.label AS chapter_label
-    FROM ledger_entries l LEFT JOIN chapters ch ON ch.id = l.chapter_id
-    ORDER BY l.id ASC
   `).all();
 
   const aliasMap = new Map();
@@ -116,8 +116,21 @@ export function exportJsonLd(store) {
       '@type': `onto:${iriSlug(e.entity_type)}`,
       'rdfs:label': e.canonical_name,
       description: e.description || undefined,
-      legalStatus: e.legal_status || undefined,
+      properties: e.properties_json ? JSON.parse(e.properties_json) : undefined,
       aliases: aliasMap.get(e.id) || undefined,
+    })),
+    ...attrs.map((a) => ({
+      '@id': `res:attr${a.id}`,
+      '@type': 'onto:Attribute',
+      entity: `res:e${a.entity_id}`,
+      key: a.attr_key,
+      value: a.attr_value,
+      numericValue: a.numeric_value ?? undefined,
+      unit: a.unit ?? undefined,
+      epistemicStatus: a.epistemic_status,
+      section: a.section_label,
+      startLine: a.start_line,
+      quote: a.evidence_quote,
     })),
     ...rels.filter((r) => r.object_id).map((r) => ({
       '@id': `res:rel${r.id}`,
@@ -126,7 +139,7 @@ export function exportJsonLd(store) {
       predicate: `onto:${iriSlug(r.predicate)}`,
       object: `res:e${r.object_id}`,
       epistemicStatus: r.epistemic_status,
-      chapter: r.chapter_label,
+      section: r.section_label,
       startLine: r.start_line,
       quote: r.evidence_quote,
     })),
@@ -138,20 +151,9 @@ export function exportJsonLd(store) {
       location: ev.location_entity_id ? `res:e${ev.location_entity_id}` : ev.location_text,
       timeExpression: ev.time_expression,
       epistemicStatus: ev.epistemic_status,
-      chapter: ev.chapter_label,
+      section: ev.section_label,
       startLine: ev.start_line,
       quote: ev.evidence_quote,
-    })),
-    ...ledger.map((l) => ({
-      '@id': `res:led${l.id}`,
-      '@type': 'onto:LedgerEntry',
-      entryType: l.entry_type,
-      amount: l.amount,
-      currency: l.currency,
-      description: l.description,
-      chapter: l.chapter_label,
-      startLine: l.start_line,
-      quote: l.evidence_quote,
     })),
   ];
 

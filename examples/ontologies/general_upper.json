@@ -1,0 +1,44 @@
+{
+  "name": "general_upper_v1",
+  "entity_types": [
+    { "label": "Entity", "description": "Root class for any distinct thing referenced in a corpus.", "parent_label": null },
+    { "label": "Agent", "description": "An actor capable of taking actions (person, team, system, or organization).", "parent_label": "Entity" },
+    { "label": "Organization", "description": "A formal or informal collective, institution, company, or group.", "parent_label": "Agent" },
+    { "label": "Location", "description": "A physical or virtual place, region, facility, or address.", "parent_label": "Entity" },
+    { "label": "Artifact", "description": "A document, object, software component, product, or record.", "parent_label": "Entity" },
+    { "label": "Concept", "description": "An abstract category, rule, condition, metric, or phenomenon.", "parent_label": "Entity" },
+    { "label": "TimeExpression", "description": "A date, duration, period, or relative temporal anchor.", "parent_label": "Entity" }
+  ],
+  "relation_types": [
+    { "label": "part_of", "domain": "Entity", "range": "Entity", "description": "Component or membership containment." },
+    { "label": "located_in", "domain": "Entity", "range": "Location", "description": "Spatial or logical location." },
+    { "label": "affiliated_with", "domain": "Agent", "range": "Organization", "description": "Membership, employment, or affiliation." },
+    { "label": "created_by", "domain": "Artifact", "range": "Agent", "description": "Authorship, production, or creation." },
+    { "label": "affects", "domain": "Entity", "range": "Entity", "description": "Directed influence or effect." },
+    { "label": "associated_with", "domain": "Entity", "range": "Entity", "description": "General recorded association." }
+  ],
+  "event_types": [
+    {
+      "label": "Interaction",
+      "description": "An action or exchange involving one or more agents or artifacts.",
+      "triggers": ["interact", "exchange", "communicate", "transfer"],
+      "roles": [
+        { "role": "Agent", "description": "Initiating actor.", "required": false },
+        { "role": "Target", "description": "Affected party or object.", "required": false },
+        { "role": "Location", "description": "Where the event occurred.", "required": false },
+        { "role": "Time", "description": "When the event occurred.", "required": false }
+      ]
+    },
+    {
+      "label": "StateChange",
+      "description": "Creation, modification, transition, or termination of an entity state.",
+      "triggers": ["create", "change", "update", "start", "end"],
+      "roles": [
+        { "role": "Theme", "description": "Entity undergoing change.", "required": false },
+        { "role": "Agent", "description": "Actor causing the change.", "required": false },
+        { "role": "Outcome", "description": "Resulting state.", "required": false },
+        { "role": "Time", "description": "When the change occurred.", "required": false }
+      ]
+    }
+  ]
+}

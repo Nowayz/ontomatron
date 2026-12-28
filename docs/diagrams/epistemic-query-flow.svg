@@ -16,92 +16,82 @@
     <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#94a3b8"/>
     </marker>
-    <marker id="arr-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#f87171"/>
-    </marker>
     
   </defs>
   <rect x="0.75" y="0.75" width="828.5" height="353.5" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1.5"/>
   
-    <text x="24" y="30" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">Epistemic Integrity &amp; Tool-Grounded Q&amp;A ("Mayor's Archivist")</text>
-    <text x="24" y="47" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#8b949e">Every fact carries its truth status + verbatim line citation; the Q&amp;A agent answers strictly from read-only SQLite tool calls</text>
+    <text x="24" y="30" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="700" fill="#f8fafc">Epistemic Integrity &amp; Schema-Aware Tool-Grounded Q&amp;A</text>
+    <text x="24" y="47" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" fill="#8b949e">Every claim stores its truth status + verbatim line provenance; QA inspects the active schema dynamically with zero priors</text>
 
     <!-- Left Panel: Epistemic Statuses -->
     <rect x="24" y="64" width="398" height="270" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
-    <text x="40" y="85" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#34d399">5 Enforced Epistemic Statuses (CHECK enum)</text>
+    <text x="40" y="85" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#34d399">4 Universal Epistemic Statuses (CHECK enum)</text>
     
-      <rect x="40" y="96" width="366" height="31" rx="6" fill="#0c1d17" stroke="#4ade80" stroke-width="1"/>
-      <text x="50" y="115" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="700" fill="#4ade80">observed_fact</text>
-      <text x="150" y="115" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.2" fill="#e2e8f0">Widow Douglas —guardian_of→ Huck  [CH I, L406]</text>
+      <rect x="40" y="98" width="366" height="39" rx="6" fill="#0c1d17" stroke="#4ade80" stroke-width="1"/>
+      <text x="50" y="114" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#4ade80">observed_fact</text>
+      <text x="50" y="129" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.3" fill="#cbd5e1">Directly stated as true in source text (e.g., lab metric, API spec)</text>
     
-      <rect x="40" y="134" width="366" height="31" rx="6" fill="#22150c" stroke="#fb923c" stroke-width="1"/>
-      <text x="50" y="153" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="700" fill="#fb923c">lie_or_disguise</text>
-      <text x="150" y="153" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.2" fill="#e2e8f0">Huck —uses_alias→ Sarah Williams  [CH XI, L2435]</text>
+      <rect x="40" y="146" width="366" height="39" rx="6" fill="#0c1926" stroke="#38bdf8" stroke-width="1"/>
+      <text x="50" y="162" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#38bdf8">reported_or_hearsay</text>
+      <text x="50" y="177" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.3" fill="#cbd5e1">Secondhand, attributed, rumored, or unverified claim</text>
     
-      <rect x="40" y="172" width="366" height="31" rx="6" fill="#0c1926" stroke="#38bdf8" stroke-width="1"/>
-      <text x="50" y="191" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="700" fill="#38bdf8">hearsay</text>
-      <text x="150" y="191" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.2" fill="#e2e8f0">Pap —enemy_of→ Huck (&quot;killed his boy&quot;)  [CH XI, L2502]</text>
+      <rect x="40" y="194" width="366" height="39" rx="6" fill="#22150c" stroke="#fb923c" stroke-width="1"/>
+      <text x="50" y="210" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#fb923c">contested_or_false</text>
+      <text x="50" y="225" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.3" fill="#cbd5e1">Disputed, retracted, deceptive, or contradicted statement</text>
     
-      <rect x="40" y="210" width="366" height="31" rx="6" fill="#191124" stroke="#c084fc" stroke-width="1"/>
-      <text x="50" y="229" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="700" fill="#c084fc">superstition</text>
-      <text x="150" y="229" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.2" fill="#e2e8f0">Jim's hairball omens &amp; witch charms  [CH IV, L994]</text>
+      <rect x="40" y="242" width="366" height="39" rx="6" fill="#151920" stroke="#94a3b8" stroke-width="1"/>
+      <text x="50" y="258" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="9.2" font-weight="700" fill="#94a3b8">hypothetical_or_planned</text>
+      <text x="50" y="273" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.3" fill="#cbd5e1">Proposed, conditional, or future plan not yet realized</text>
     
-      <rect x="40" y="248" width="366" height="31" rx="6" fill="#151920" stroke="#94a3b8" stroke-width="1"/>
-      <text x="50" y="267" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" font-weight="700" fill="#94a3b8">plan_or_intent</text>
-      <text x="150" y="267" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.2" fill="#e2e8f0">Aunt Sally plans to adopt Huck  [CH LAST, L11963]</text>
-    
+    <text x="40" y="310" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.8" fill="#86efac">✓ Every attribute, relation &amp; event links to provenance.quote + L###</text>
 
-    <!-- Verbatim Grounding Bar -->
-    <text x="40" y="302" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10" font-weight="700" fill="#cbd5e1">Verbatim Quote Verification</text>
-    <text x="406" y="302" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10" font-weight="700" fill="#4ade80">95.0% (3,174 / 3,342)</text>
-    <rect x="40" y="309" width="366" height="10" rx="5" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-    <rect x="40" y="309" width="348" height="10" rx="5" fill="#34d399"/>
-
-    <!-- Right Panel: Mayor Q&A Loop -->
+    <!-- Right Panel: Tool-Grounded Q&A Loop -->
     <rect x="438" y="64" width="368" height="270" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1.2"/>
     <text x="454" y="85" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#38bdf8">Tool-Grounded Q&amp;A Loop  (no outside memory)</text>
 
     <rect x="456" y="96" width="332" height="26" rx="6" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1.1"/>
-    <text x="622" y="113" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" font-weight="700" fill="#f8fafc">Mayor Question  →  Local LLM (strix-qwen4)</text>
+    <text x="622" y="113" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="10.2" font-weight="700" fill="#f8fafc">User Question  →  OpenAI-Compatible LLM</text>
 
     <line x1="622" y1="122" x2="622" y2="146" stroke="#38bdf8" stroke-width="1.5" marker-end="url(#arr-sky)"/>
     <text x="632" y="138" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.2" fill="#94a3b8">up to 10 steps + synthesis</text>
 
-    <rect x="456" y="148" width="332" height="126" rx="7" fill="#11161d" stroke="#334155" stroke-width="1.1"/>
-    <text x="622" y="167" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.8" font-weight="700" fill="#cbd5e1">8 Read-Only SQLite Tools (SELECT / WITH only)</text>
+    <rect x="456" y="148" width="332" height="128" rx="7" fill="#11161d" stroke="#334155" stroke-width="1.1"/>
+    <text x="622" y="166" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9.6" font-weight="700" fill="#cbd5e1">9 Read-Only SQLite Tools (SELECT / WITH only)</text>
     
-      <rect x="456" y="178" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="537" y="190" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">search_entities</text>
+      <rect x="456" y="174" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="537" y="185" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">get_schema</text>
     
-      <rect x="628" y="178" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="709" y="190" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">get_dossier</text>
+      <rect x="628" y="174" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="709" y="185" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">search_entities</text>
     
-      <rect x="456" y="201" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="537" y="213" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">query_events</text>
+      <rect x="456" y="195" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="537" y="206" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">get_dossier</text>
     
-      <rect x="628" y="201" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="709" y="213" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">query_ledger</text>
+      <rect x="628" y="195" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="709" y="206" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">query_relations</text>
     
-      <rect x="456" y="224" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="537" y="236" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">get_gazetteer</text>
+      <rect x="456" y="216" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="537" y="227" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">query_events</text>
     
-      <rect x="628" y="224" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="709" y="236" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">find_shortest_path</text>
+      <rect x="628" y="216" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="709" y="227" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">query_attributes</text>
     
-      <rect x="456" y="247" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="537" y="259" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">search_text</text>
+      <rect x="456" y="237" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="537" y="248" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">find_shortest_path</text>
     
-      <rect x="628" y="247" width="162" height="18" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
-      <text x="709" y="259" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.5" fill="#7dd3fc">run_readonly_sql</text>
+      <rect x="628" y="237" width="162" height="16.5" rx="4" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+      <text x="709" y="248" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="8.3" fill="#7dd3fc">search_text</text>
     
+    <rect x="542" y="258" width="160" height="14" rx="3.5" fill="#0d1117" stroke="#30363d" stroke-width="0.9"/>
+    <text x="622" y="268" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="7.8" fill="#7dd3fc">run_readonly_sql</text>
 
-    <line x1="540" y1="274" x2="540" y2="292" stroke="#34d399" stroke-width="1.4" marker-end="url(#arr-green)"/>
-    <line x1="704" y1="274" x2="704" y2="292" stroke="#f59e0b" stroke-width="1.4" marker-end="url(#arr-amber)"/>
+    <line x1="540" y1="276" x2="540" y2="293" stroke="#34d399" stroke-width="1.4" marker-end="url(#arr-green)"/>
+    <line x1="704" y1="276" x2="704" y2="293" stroke="#f59e0b" stroke-width="1.4" marker-end="url(#arr-amber)"/>
 
-    <rect x="456" y="294" width="160" height="28" rx="6" fill="#0c1d17" stroke="#34d399" stroke-width="1.1"/>
-    <text x="536" y="311" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" font-weight="700" fill="#4ade80">Cited [CH X, L###]  (Q01–14)</text>
+    <rect x="456" y="295" width="160" height="27" rx="6" fill="#0c1d17" stroke="#34d399" stroke-width="1.1"/>
+    <text x="536" y="312" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" font-weight="700" fill="#4ade80">Cited [SECTION, L###]</text>
 
-    <rect x="628" y="294" width="160" height="28" rx="6" fill="#1f170c" stroke="#f59e0b" stroke-width="1.1"/>
-    <text x="708" y="311" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" font-weight="700" fill="#fcd34d">Not recorded  (Q15 Guard)</text>
+    <rect x="628" y="295" width="160" height="27" rx="6" fill="#1f170c" stroke="#f59e0b" stroke-width="1.1"/>
+    <text x="708" y="312" text-anchor="middle" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="9" font-weight="700" fill="#fcd34d">Not recorded (Guard)</text>
   
 </svg>
