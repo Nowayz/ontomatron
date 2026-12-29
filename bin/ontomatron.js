@@ -62,6 +62,7 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
   let totalSections = 0;
   let totalChunks = 0;
   let totalWords = 0;
+  const structuredProfiles = [];
 
   for (const parsed of packages) {
     const docId = store.upsertDocument(parsed.document);
@@ -70,8 +71,27 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
     totalSections += parsed.sections.length;
     totalChunks += parsed.chunks.length;
     totalWords += parsed.document.totalWords;
+
+    const docSections = store.getSections(docId);
+    const defaultSecId = docSections[0]?.id ?? null;
+    for (const col of (parsed.structuredCollections || [])) {
+      store.upsertStructuredMapping({
+        runId,
+        documentId: docId,
+        sectionId: defaultSecId,
+        collectionPath: col.collectionPath,
+        sourceFormat: col.sourceFormat,
+        rowCount: col.rowCount,
+        startLine: col.startLine,
+        endLine: col.endLine,
+        profile: col.profile,
+        records: col.rows,
+        status: 'profiled',
+      });
+      structuredProfiles.push(col.profile);
+    }
   }
-  console.log(`[ontomatron] Corpus: ${packages.length} document(s) | ${totalSections} sections | ${totalChunks} chunks | ${totalWords} words`);
+  console.log(`[ontomatron] Corpus: ${packages.length} document(s) | ${totalSections} sections | ${totalChunks} chunks | ${structuredProfiles.length} structured collection(s) | ${totalWords} words`);
 
   // Optional user-supplied base ontology (O_base); ZERO prior ontology assumed by default!
   const baseOntPath = flags['base-ontology'] || null;
@@ -91,10 +111,10 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
 
   store.createRun({ id: runId, documentId: primaryDocId, command: 'induce', scionMode: mode, model: cfg.model, config: { mode, baseOntology: baseOntPath } });
 
-  // Stage 2A: SCION zero-prior candidate mining across all ingested chunks
+  // Stage 2A: SCION zero-prior candidate mining across all ingested chunks + Track 2 structured profiles
   const dbChunks = store.getAllChunks();
-  console.log(`[ontomatron] SCION Stage 2A: Mining candidate package (mode=${mode}, seedHints=${baseOntology ? 'base' : 'none'}) across ${dbChunks.length} chunks...`);
-  const pkg = buildCandidatePackage(dbChunks, { mode, seedHints: baseOntology });
+  console.log(`[ontomatron] SCION Stage 2A: Mining candidate package (mode=${mode}, seedHints=${baseOntology ? 'base' : 'none'}, structuredProfiles=${structuredProfiles.length}) across ${dbChunks.length} chunks...`);
+  const pkg = buildCandidatePackage(dbChunks, { mode, seedHints: baseOntology, structuredProfiles });
   store.saveCandidatePackage({ runId, documentId: primaryDocId, mode, pkg });
   console.log(`[ontomatron] Candidates: ${pkg.entities.length} entities, ${pkg.relationships.length} relations, ${pkg.events.length} events, ${pkg.roles.length} roles (hypernyms=${pkg.diagnostics.hypernym_count})`);
 
@@ -194,6 +214,8 @@ async function cmdExtract(cfg, store, llm, flags) {
     onlySection,
     maxChunks,
     extractEffort: flags.effort || cfg.extractEffort,
+    skipStructured: Boolean(flags['skip-structured']),
+    useLlmMapping: !flags['no-llm-map'],
     onProgress: (p) => {
       if (p.status === 'fallback') {
         console.log(`  [${p.idx}/${p.total}] ${p.chunkKey} (${p.sectionLabel}) -> FALLBACK (${p.error})`);
@@ -245,8 +267,10 @@ async function main() {
     console.log(`Ontomatron — Domain-Agnostic SCOPE/SCION Knowledge Graph System of Record (Zero Deps, SQLite3)
 
 Commands:
+  profile <file|dir> [--min-rows N]                                 Inspect 3-track shape, profiles & inferred FKs (zero LLM)
   induce <file|dir> [--mode full|lite] [--base-ontology <file>]   Ingest corpus + zero-prior SCION induction (+ optional fusion)
-  extract [--max-sections N] [--section N] [--max-chunks N]         Resumable schema-driven extraction with quote grounding
+  extract [--max-sections N] [--section N] [--max-chunks N]         Resumable schema-driven extraction (+ Track 2 materialize)
+          [--skip-structured] [--no-llm-map]
   resolve [--no-llm] [--max-pairs N]                                Cross-chunk entity resolution & alias linking
   run <file|dir> [--mode full|lite] [--base-ontology <file>]        Full pipeline: induce -> extract -> resolve
   status                                                            Corpus, graph, provenance, and controllability stats
@@ -264,6 +288,37 @@ Commands:
   ask "<question>"                                                  Tool-grounded Q&A over SQLite knowledge graph
   bench --questions <file.json> [--out report.md]                   Run custom competency-question benchmark suite
   serve [--port 3030]                                               Start zero-dep HTTP API + Explorer UI`);
+    return;
+  }
+
+  if (command === 'profile') {
+    const inputPath = args[0];
+    if (!inputPath) throw new Error('Usage: ontomatron profile <file|dir> [--min-rows N]');
+    const packages = ingestPath(inputPath, {
+      targetWords: cfg.chunkTargetWords,
+      maxWords: cfg.chunkMaxWords,
+      structuredMinRows: flags['min-rows'] ? Number(flags['min-rows']) : 4,
+    });
+    const report = {
+      documents: packages.map((p) => ({
+        source_path: p.document.sourcePath,
+        format: p.document.format,
+        sections: p.sections.length,
+        track_1_and_3_chunks: p.chunks.length,
+        track_2_collections: (p.structuredCollections || []).map((c) => ({
+          collection_path: c.collectionPath,
+          source_format: c.sourceFormat,
+          row_count: c.rowCount,
+          primary_key_candidates: c.profile.primary_key_candidates,
+          label_candidates: c.profile.label_candidates,
+          free_text_fields: c.profile.free_text_fields,
+          ancestral_context: c.profile.ancestral_context,
+          fields: c.profile.fields.map((f) => ({ name: f.name, type: f.type, cardinality: f.cardinality, null_rate: f.null_rate })),
+        })),
+      })),
+      cross_collection_links: packages.crossCollectionLinks || [],
+    };
+    console.log(JSON.stringify(report, null, 2));
     return;
   }
 

@@ -80,9 +80,9 @@ function buildHeroBanner() {
 
   const pills = [
     { val: '0 npm deps', lbl: 'Node.js v24 + node:sqlite', color: '#38bdf8' },
-    { val: 'Any Format', lbl: 'txt · md · jsonl · csv · html', color: '#34d399' },
+    { val: 'Any Format', lbl: '16 exts · 3-track loader', color: '#34d399' },
     { val: 'Zero-Prior SCION', lbl: 'Schema induced from text', color: '#f59e0b' },
-    { val: '20 Tables · 40 FKs', lbl: 'Hybrid graph + 4 FTS5', color: '#a78bfa' },
+    { val: '21 Tables · 43 FKs', lbl: 'Hybrid graph + 4 FTS5', color: '#a78bfa' },
     { val: 'Open Exports', lbl: 'Turtle · JSON-LD · SQL', color: '#4ade80' },
   ];
 
@@ -160,11 +160,11 @@ function buildScionPipeline() {
     <text x="26" y="47" font-family="${SANS}" font-size="10.4" fill="#8b949e">Induces the schema from the corpus first; optionally fuses with a user-supplied base ontology (.json or .ttl)</text>
 
     <!-- Row 1 -->
-    ${stageBox(x0, y1, '1', 'Format-Agnostic Loader', '#38bdf8', '#0c4a6e', [
-      '• Single file or recursive directory',
-      '• txt · md · jsonl · json · csv · html',
-      '• Exact 1-based line offsets + SHA-256',
-    ], 'documents -> sections -> chunks')}
+    ${stageBox(x0, y1, '1', '3-Track Structure Loader', '#38bdf8', '#0c4a6e', [
+      '• T1: prose & SCOPE JSONL chunks',
+      '• T2: structured tables -> bulk SQL',
+      '• T3: small blocks + context headers',
+    ], '16 formats · cross-file FK infer')}
 
     ${stageBox(x0 + boxW + gapX, y1, '2', 'Zero-Prior Induction', '#f59e0b', '#78350f', [
       '• Hearst, syntactic & nominal mining',
@@ -305,7 +305,7 @@ function buildSchemaArchitecture() {
   }
 
   const body = `
-    <text x="24" y="28" font-family="${SANS}" font-size="16" font-weight="700" fill="#f8fafc">Universal SQLite3 DDL Architecture  (20 Tables · 4 FTS5 · 40 FKs)</text>
+    <text x="24" y="28" font-family="${SANS}" font-size="16" font-weight="700" fill="#f8fafc">Universal SQLite3 DDL Architecture  (21 Tables · 4 FTS5 · 43 FKs)</text>
     <text x="24" y="45" font-family="${SANS}" font-size="10.2" fill="#8b949e">Domain-agnostic hybrid property-graph core (entities + relations + attributes) paired with N-ary events &amp; SCION audit logs</text>
 
     <!-- Domain 1: SCION Audit -->
@@ -322,11 +322,10 @@ function buildSchemaArchitecture() {
     <text x="434" y="77" font-family="${SANS}" font-size="9.5" font-weight="700" fill="#38bdf8">CORPUS &amp; CHUNKING  (docs: 4 · sections: 6 · chunks: 7 FKs)</text>
     ${tableCard(434, 86, 112, 'documents', '#38bdf8', '#0c4a6e', 'format, meta JSON')}
     ${tableCard(559, 86, 112, 'sections', '#38bdf8', '#0c4a6e', 'index, label, lines')}
-    ${tableCard(684, 86, 112, 'chunks', '#38bdf8', '#0c4a6e', 'status, sha256, lines')}
+    ${tableCard(684, 86, 112, 'chunks', '#38bdf8', '#0c4a6e', 'context_hdr, status')}
     <line x1="546" y1="106" x2="558" y2="106" stroke="#38bdf8" stroke-width="1.3" marker-end="url(#arr-sky)"/>
     <line x1="671" y1="106" x2="683" y2="106" stroke="#38bdf8" stroke-width="1.3" marker-end="url(#arr-sky)"/>
-    <text x="434" y="152" font-family="${MONO}" font-size="8.3" fill="#7dd3fc">Formats: .txt · .md · .jsonl · .json · .csv · .tsv · .html · .log</text>
-    <text x="434" y="168" font-family="${SANS}" font-size="8.4" fill="#8b949e">Single files or recursive directories · idempotent chunk keys</text>
+    ${tableCard(434, 134, 362, 'structured_mappings', '#38bdf8', '#0c4a6e', 'collection_path, profile_json, records_json, mapping_json, status')}
     <line x1="404" y1="106" x2="433" y2="106" stroke="#38bdf8" stroke-width="1.1" stroke-dasharray="3,2" marker-end="url(#arr-sky)"/>
 
     <!-- Domain 3: Ontology & Fusion -->
@@ -385,7 +384,7 @@ function buildSchemaArchitecture() {
     <line x1="565" y1="420" x2="506" y2="434" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="2,3"/>
     <line x1="724" y1="329" x2="724" y2="434" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="2,3" opacity="0.45"/>
 
-    <text x="24" y="512" font-family="${MONO}" font-size="8.6" fill="#8b949e">Legend:  ── Solid = ON DELETE CASCADE    - - Dashed = ON DELETE SET NULL    ··· Dotted = FTS5 sync    * Full column-level 40-FK SVG linked below</text>
+    <text x="24" y="512" font-family="${MONO}" font-size="8.6" fill="#8b949e">Legend:  ── Solid = ON DELETE CASCADE    - - Dashed = ON DELETE SET NULL    ··· Dotted = FTS5 sync    * Full column-level 43-FK SVG linked below</text>
   `;
 
   return wrapSvg(520, '', body);

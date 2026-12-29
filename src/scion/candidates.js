@@ -112,6 +112,7 @@ export function buildCandidatePackage(
   {
     mode = 'full',
     seedHints = null,
+    structuredProfiles = [],
     maxEntityCandidates = 50,
     maxRelationCandidates = 40,
     maxEventCandidates = 28,
@@ -173,6 +174,31 @@ export function buildCandidatePackage(
         source: 'base_hint',
         evidence: [],
       });
+    }
+  }
+
+  // Optional structured collection profiles (Track 2) -> zero-LLM schema candidate hints
+  if (Array.isArray(structuredProfiles) && structuredProfiles.length > 0) {
+    for (const prof of structuredProfiles) {
+      const colName = String(prof.collection_path || '')
+        .replace(/^\$(?:table|embedded_[a-z]+|html_table_\d*)?\.?/i, '')
+        .replace(/\[\]\./g, ' ')
+        .replace(/\([^)]*\)/g, '')
+        .replace(/[_.-]+/g, ' ')
+        .trim();
+      if (colName && colName.length >= 2) {
+        addTerm(entityMap, colName, null, 'structured_schema', 20 + Math.min(20, prof.row_count || 0));
+      }
+      for (const ln of (prof.inferred_links || [])) {
+        const pred = String(ln.fromField || '')
+          .replace(/^_/, '')
+          .replace(/(?:_id|Id|_key|_code|_ref|_uuid)$/, '')
+          .replace(/[^a-zA-Z0-9_]+/g, '_')
+          .toLowerCase();
+        if (pred && pred.length >= 2) {
+          addTerm(relMap, `has_${pred}`, null, 'structured_schema', 15);
+        }
+      }
     }
   }
 

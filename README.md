@@ -2,7 +2,7 @@
   <img src="docs/diagrams/hero-banner.svg" width="830" alt="Ontomatron — Domain-agnostic ontology induction, optional fusion, and SQLite3 knowledge graph">
 </p>
 
-**Ontomatron** turns *any* unstructured or semi-structured text corpus (`.txt`, `.md`, `.jsonl`, `.json`, `.csv`, `.tsv`, `.html`, `.log`, or recursive directories) into a strict, auditable, queryable **SQLite3 knowledge graph** — with **zero npm dependencies** (`"dependencies": {}` on Node.js v24+ using built-in `node:sqlite`, `node:http`, `node:test`, `node:crypto`, and `fetch`).
+**Ontomatron** turns *any* unstructured, hybrid, or structured corpus (`.txt`, `.md`, `.markdown`, `.jsonl`, `.ndjson`, `.json`, `.csv`, `.tsv`, `.html`, `.htm`, `.yaml`, `.yml`, `.toml`, `.ini`, `.xml`, `.log`, or recursive directories) into a strict, auditable, queryable **SQLite3 knowledge graph** — with **zero npm dependencies** (`"dependencies": {}` on Node.js v24+ using built-in `node:sqlite`, `node:http`, `node:test`, `node:crypto`, and `fetch`).
 
 Unlike fixed-template extractors, Ontomatron makes **no prior assumptions about your domain or schema shape**:
 - **SCOPE & SCION (`arXiv:2607.21610`)** — mines candidate entities, predicates, and event nominalizations purely from the corpus (`full` mode with Hearst hypernyms & semantic clustering, or `lite` mode); induces `O_induced` under strict JSON contracts with deterministic fallback; **optionally** fuses `O_induced ⊕ O_base` using three-gate conservative checks when `--base-ontology` is passed; and evaluates any two schemas with **Literal**, **Fuzzy**, **Continuous** (exact Hungarian assignment), and **Graph** F1.
@@ -33,14 +33,15 @@ Instead of silently overwriting a base ontology when an LLM proposes a colliding
 ## Universal SQLite3 Architecture
 
 <p align="center">
-  <img src="docs/diagrams/schema-architecture.svg" width="830" alt="Universal SQLite3 DDL architecture with 20 relational tables, 4 FTS5 virtual tables, and 40 foreign keys">
+  <img src="docs/diagrams/schema-architecture.svg" width="830" alt="Universal SQLite3 DDL architecture with 21 relational tables, 4 FTS5 virtual tables, and 43 foreign keys">
 </p>
 
 <p align="center">
-  <a href="docs/diagrams/ddl-erd-full.svg"><strong>Zoom into the full column-level 40-FK Graphviz ERD (SVG)</strong></a>
+  <a href="docs/diagrams/ddl-erd-full.svg"><strong>Zoom into the full column-level 43-FK Graphviz ERD (SVG)</strong></a>
 </p>
 
 Ontomatron uses SQLite3 as a **schema-governed hybrid property graph**:
+- **Corpus & structure:** `documents`, `sections`, `chunks` (with `context_header`), and `structured_mappings` (profiled Track 2 tables & embedded collections).
 - **Graph core:** `entities` (nodes with `properties_json`) + `relations` (bidirectional indexed edges) + `entity_attributes` (typed key/value/numeric/unit facts).
 - **Strict N-ary & audit tables:** `events` + `event_arguments`, `entity_aliases` (unrestricted `alias_kind` for acronyms, variants, titles, code names, disguises), `entity_merges`, `provenance`, `runs`, `candidate_packages`, `llm_attempts`, and `ontology_*`.
 - **Full-text search:** 4 FTS5 virtual tables (`chunks_fts`, `entities_fts`, `events_fts`, `provenance_fts`) synced inside SQLite transactions.
@@ -65,24 +66,40 @@ Requires **Node.js >= 22.5** (tested on v24.22.3) and an OpenAI-compatible chat 
 # 1. Run unit tests (zero external dependencies)
 npm test
 
-# 2. Zero-prior run on ANY file or directory (.txt, .md, .jsonl, .json, .csv, .tsv, .html, .log)
+# 2. Inspect 3-track shape, column profiles, and cross-file FKs (zero LLM calls)
+node bin/ontomatron.js profile ./my-corpus
+
+# 3. Zero-prior run on ANY file or directory (16 supported extensions)
 node bin/ontomatron.js run ./my-corpus --mode full
 
-# 3. Optional: conservatively fuse induced schema with an existing ontology (.json or .ttl)
+# 4. Optional: conservatively fuse induced schema with an existing ontology (.json or .ttl)
 node bin/ontomatron.js induce ./my-corpus --mode full --base-ontology examples/ontologies/general_upper.json
 node bin/ontomatron.js extract
 node bin/ontomatron.js resolve
 ```
 
-### Supported Input Formats
-| Format | How Ontomatron Sections It |
+### 3-Track Structure-Aware Ingestion
+
+Before chunking, Ontomatron inspects every input file and routes content across three tracks so embedded tables, nested JSON arrays, and cross-record foreign keys are never split mid-object or stripped of prior-record context:
+
+- **Track 1 — Prose & SCOPE-native JSONL:** Sections heading-based text, Markdown prose, and `{ id, title?, text|content|passage }` JSONL records with breadcrumb `context_header`s.
+- **Track 2 — Structured Bulk Materialization (`rows >= 4`):** Character-level parsers extract tables and embedded arrays into `structured_mappings`, profile column types/cardinalities/PKs/labels, infer cross-collection & cross-file FKs (value-set inclusion `>= 0.75`), and deterministically materialize `entities`, `entity_aliases`, typed `entity_attributes`, and `relations` directly into SQLite (single transaction, zero LLM tokens per row). Any long `free_text_fields` (`>= 30 chars`) are queued as context-pinned `pending` chunks for Track 3 LLM extraction.
+- **Track 3 — Atomic Hybrid Blocks (`rows < 4`):** Small embedded JSON/YAML/TOML/XML/table blocks remain intact inside a single chunk with `context_header` carrying hoisted ancestral metadata (frontmatter, parent object siblings) and headers.
+
+Use `--no-llm-map` on `extract` for purely deterministic Track 2 mapping, or `--skip-structured` to skip Track 2 materialization.
+
+### Supported Input Formats (16 extensions)
+| Format | How Ontomatron Parses & Routes It |
 |---|---|
-| `.jsonl` (SCOPE native) | One `{ id, title?, text\|content\|passage }` JSON object per line → one section per record |
-| `.json` | Array of records, single `{ text }` object, or key/value structured text |
-| `.csv` / `.tsv` | RFC-4180-safe rows formatted as `column: value` blocks |
-| `.md` / `.markdown` | Heading hierarchy (`#` .. `######`) |
-| `.html` / `.htm` | Strips tags/scripts/styles; `<h1>`..`<h6>` become sections |
-| `.txt` / `.log` | Generic structural headings (`SECTION`, `ARTICLE`, `PART`, `CHAPTER`, setext `===`/`---`), with automatic TOC deduplication and optional envelope stripping |
+| `.jsonl` / `.ndjson` | SCOPE-style prose records → Track 1; structured object records → Track 2/3 |
+| `.json` | Hoists scalar/object siblings as `ancestralContext`, splits nested object arrays via `_parent_ref` |
+| `.csv` / `.tsv` | RFC-4180 character-level state machine (multi-line quoted cells, `""` escapes, delimiter auto-detect `,`/`\t`/`;`) |
+| `.yaml` / `.yml` | Zero-dep YAML subset parser (mappings, sequences, nested blocks, inline arrays/maps) + frontmatter extraction |
+| `.toml` / `.ini` | `[section]`, `[a.b]`, `[[array_of_tables]]`, and typed `key = value` pairs |
+| `.xml` | Zero-dep recursive tree parser (`@attr`, `#text`, repeated sibling tags lifted to arrays) |
+| `.html` / `.htm` | Extracts `<table>` elements into Track 2/3 while converting surrounding headings/prose to Markdown |
+| `.log` | Auto-detects NDJSON or `logfmt` when `>= 70%` of non-empty lines parse; falls back to hybrid prose |
+| `.md` / `.markdown` / `.txt` | Hybrid block segmenter: YAML frontmatter, fenced data blocks, Markdown pipe tables, and balanced JSON objects/arrays (`>= 3` lines or `>= 100` chars) are never split mid-structure |
 
 ## Querying, Evaluation, Exports & Explorer UI
 

@@ -1,6 +1,7 @@
 import { bindArgs, normalizeKey } from '../db/store.js';
 import { extractJsonFromText } from '../llm/client.js';
 import { normalizeLabel, semanticSimilarity } from '../scion/similarity.js';
+import { materializeAllStructuredMappings } from '../ingest/structured_mapper.js';
 
 /**
  * Schema-driven, domain-agnostic Instance Extraction:
@@ -131,10 +132,14 @@ function buildUserPrompt(chunk, roster) {
     ? roster.map((r) => `- ${r.canonical_name} (${r.entity_type}${r.aliases ? `; aliases: ${r.aliases}` : ''})`).join('\n')
     : '(none yet)';
 
+  const headerLine = chunk.context_header
+    ? `CONTEXT: ${chunk.context_header}\n\n`
+    : '';
+
   return [
     `KNOWN ENTITIES (reuse exact names when referring to the same entity):\n${rosterLines}`,
     '',
-    `PASSAGE: ${chunk.section_label}${chunk.section_title ? ` — ${chunk.section_title}` : ''} (lines ${chunk.start_line}-${chunk.end_line}, chunk ${chunk.chunk_key})`,
+    `${headerLine}PASSAGE: ${chunk.section_label}${chunk.section_title ? ` — ${chunk.section_title}` : ''} (lines ${chunk.start_line}-${chunk.end_line}, chunk ${chunk.chunk_key})`,
     '---',
     chunk.text,
     '---',
@@ -421,6 +426,8 @@ export async function runExtraction({
   onlySection = null,
   maxChunks = null,
   extractEffort = 'off',
+  skipStructured = false,
+  useLlmMapping = true,
   onProgress = null,
 }) {
   const activeOnt = store.getActiveOntology();
@@ -429,6 +436,18 @@ export async function runExtraction({
   }
   const schema = activeOnt.schema;
   const systemPrompt = buildExtractionSystemPrompt(schema);
+
+  // Track 2: Deterministically materialize profiled structured collections before LLM chunk loop
+  let structuredSummary = null;
+  if (!skipStructured) {
+    structuredSummary = await materializeAllStructuredMappings({
+      store,
+      llm: useLlmMapping ? llm : null,
+      runId,
+      useLlmMapping,
+      activeSchema: schema,
+    });
+  }
 
   let pending = store.getChunks(documentId, {
     status: 'pending',
@@ -565,5 +584,6 @@ export async function runExtraction({
     verified_quotes: totalVerifiedQuotes,
     total_quotes: totalQuotes,
     quote_verification_rate: totalQuotes ? Number((totalVerifiedQuotes / totalQuotes).toFixed(4)) : 0,
+    ...(structuredSummary ? { structured_materialized: structuredSummary.collections } : {}),
   };
 }

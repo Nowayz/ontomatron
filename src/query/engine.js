@@ -46,6 +46,7 @@ export class QueryEngine {
       sections: count('SELECT COUNT(*) AS c FROM sections'),
       chunks: count('SELECT COUNT(*) AS c FROM chunks'),
       chunk_statuses: Object.fromEntries(chunkStatuses.map((r) => [r.status, r.count])),
+      structured_mappings: count('SELECT COUNT(*) AS c FROM structured_mappings'),
       active_entities: count('SELECT COUNT(*) AS c FROM entities WHERE merged_into_id IS NULL'),
       total_entities_including_merged: count('SELECT COUNT(*) AS c FROM entities'),
       entity_aliases: count('SELECT COUNT(*) AS c FROM entity_aliases'),

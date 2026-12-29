@@ -23,7 +23,7 @@ const DOMAINS = [
     accent: '#38bdf8',
     clusterBg: '#0d1620',
     clusterBorder: '#1e3a5f',
-    tables: ['documents', 'sections', 'chunks'],
+    tables: ['documents', 'sections', 'chunks', 'structured_mappings'],
   },
   {
     id: 'audit',

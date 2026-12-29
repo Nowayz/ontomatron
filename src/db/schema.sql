@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS chunks (
   end_char INTEGER NOT NULL,
   word_count INTEGER NOT NULL,
   sha256 TEXT NOT NULL,
+  context_header TEXT,
   text TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending'
     CHECK (status IN ('pending', 'extracted', 'repaired', 'fallback', 'failed')),
@@ -48,6 +49,29 @@ CREATE TABLE IF NOT EXISTS chunks (
 
 CREATE INDEX IF NOT EXISTS idx_chunks_status ON chunks(status, chunk_index);
 CREATE INDEX IF NOT EXISTS idx_chunks_section ON chunks(section_id, chunk_index);
+
+-- Structure-Aware Ingestion: Profiled Tables & Embedded Collections (Track 2)
+CREATE TABLE IF NOT EXISTS structured_mappings (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id TEXT REFERENCES runs(id) ON DELETE SET NULL,
+  document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  section_id INTEGER REFERENCES sections(id) ON DELETE SET NULL,
+  collection_path TEXT NOT NULL,
+  source_format TEXT NOT NULL,
+  row_count INTEGER NOT NULL DEFAULT 0,
+  start_line INTEGER,
+  end_line INTEGER,
+  profile_json TEXT NOT NULL,
+  records_json TEXT NOT NULL,
+  mapping_json TEXT,
+  materialized_rows INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'profiled'
+    CHECK (status IN ('profiled', 'mapped', 'materialized', 'chunked_only', 'fallback')),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE(document_id, collection_path)
+);
+
+CREATE INDEX IF NOT EXISTS idx_struct_map_status ON structured_mappings(status, document_id);
 
 -- SCION Run Manifest & Audit Logs
 CREATE TABLE IF NOT EXISTS runs (

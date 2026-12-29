@@ -123,8 +123,8 @@ export class OntoStore {
       }
 
       const insertChunk = this.db.prepare(`
-        INSERT INTO chunks (document_id, section_id, chunk_index, chunk_key, start_line, end_line, start_char, end_char, word_count, sha256, text, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+        INSERT INTO chunks (document_id, section_id, chunk_index, chunk_key, start_line, end_line, start_char, end_char, word_count, sha256, context_header, text, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
       `);
       const insertChunkFts = this.db.prepare(`
         INSERT INTO chunks_fts (chunk_id, section_label, text) VALUES (?, ?, ?)
@@ -135,12 +135,152 @@ export class OntoStore {
         const res = insertChunk.run(...bindArgs([
           documentId, sectionId, ck.chunkIndex, key,
           ck.startLine, ck.endLine, ck.startChar, ck.endChar,
-          ck.wordCount, ck.sha256, ck.text,
+          ck.wordCount, ck.sha256, ck.contextHeader ?? ck.context_header ?? null, ck.text,
         ]));
         insertChunkFts.run(Number(res.lastInsertRowid), ck.sectionLabel, ck.text);
       }
       return { insertedSections: sections.length, insertedChunks: chunks.length, reused: false };
     });
+  }
+
+  appendChunks(documentId, sectionId, chunks) {
+    if (!chunks || chunks.length === 0) return { insertedChunks: 0, chunkIds: [] };
+    return this.withTransaction(() => {
+      let targetSectionId = sectionId;
+      let sectionLabel = 'STRUCTURED';
+      if (targetSectionId) {
+        const secRow = this.db.prepare('SELECT id, label FROM sections WHERE id = ?').get(targetSectionId);
+        if (secRow) sectionLabel = secRow.label;
+        else targetSectionId = null;
+      }
+      if (!targetSectionId) {
+        const existingSec = this.db.prepare('SELECT id, label, section_index FROM sections WHERE document_id = ? ORDER BY section_index ASC LIMIT 1').get(documentId);
+        if (existingSec) {
+          targetSectionId = existingSec.id;
+          sectionLabel = existingSec.label;
+        } else {
+          const res = this.db.prepare(`
+            INSERT INTO sections (document_id, section_index, label, title, start_line, end_line, start_char, end_char, word_count)
+            VALUES (?, 1, 'STRUCTURED', NULL, 1, 1, 0, 0, 0)
+          `).run(documentId);
+          targetSectionId = Number(res.lastInsertRowid);
+        }
+      }
+
+      const maxIdx = this.db.prepare('SELECT COALESCE(MAX(chunk_index), 0) AS m FROM chunks WHERE document_id = ?').get(documentId).m;
+      const insertChunk = this.db.prepare(`
+        INSERT OR IGNORE INTO chunks (document_id, section_id, chunk_index, chunk_key, start_line, end_line, start_char, end_char, word_count, sha256, context_header, text, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+      `);
+      const insertChunkFts = this.db.prepare(`
+        INSERT INTO chunks_fts (chunk_id, section_label, text) VALUES (?, ?, ?)
+      `);
+      const chunkIds = [];
+      let nextIdx = maxIdx;
+      for (const ck of chunks) {
+        nextIdx++;
+        const rawKey = ck.chunkKey || `struct_${nextIdx}`;
+        const key = rawKey.startsWith('d') ? rawKey : `d${documentId}_${rawKey}`;
+        const res = insertChunk.run(...bindArgs([
+          documentId, targetSectionId, nextIdx, key,
+          ck.startLine ?? 1, ck.endLine ?? 1, ck.startChar ?? 0, ck.endChar ?? 0,
+          ck.wordCount ?? String(ck.text || '').split(/\s+/).filter(Boolean).length,
+          ck.sha256, ck.contextHeader ?? ck.context_header ?? null, ck.text,
+        ]));
+        if (res.changes > 0) {
+          const cid = Number(res.lastInsertRowid);
+          chunkIds.push(cid);
+          insertChunkFts.run(cid, ck.sectionLabel || sectionLabel, ck.text);
+        }
+      }
+      return { insertedChunks: chunkIds.length, chunkIds };
+    });
+  }
+
+  // --- Structured Mappings (Track 2) ---
+  upsertStructuredMapping(m) {
+    const profileJson = typeof m.profile === 'string' ? m.profile : JSON.stringify(m.profile ?? {});
+    const recordsJson = typeof m.records === 'string' ? m.records : JSON.stringify(m.records ?? []);
+    const mappingJson = m.mapping !== undefined && m.mapping !== null
+      ? (typeof m.mapping === 'string' ? m.mapping : JSON.stringify(m.mapping))
+      : null;
+    const existing = this.db.prepare(
+      'SELECT id FROM structured_mappings WHERE document_id = ? AND collection_path = ?'
+    ).get(m.documentId, m.collectionPath);
+    if (existing) {
+      this.db.prepare(`
+        UPDATE structured_mappings
+        SET run_id = COALESCE(?, run_id),
+            section_id = COALESCE(?, section_id),
+            source_format = ?,
+            row_count = ?,
+            start_line = ?,
+            end_line = ?,
+            profile_json = ?,
+            records_json = ?,
+            mapping_json = COALESCE(?, mapping_json),
+            materialized_rows = COALESCE(?, materialized_rows),
+            status = COALESCE(?, status)
+        WHERE id = ?
+      `).run(...bindArgs([
+        m.runId ?? null, m.sectionId ?? null, m.sourceFormat, m.rowCount ?? 0,
+        m.startLine ?? null, m.endLine ?? null, profileJson, recordsJson,
+        mappingJson, m.materializedRows ?? null, m.status ?? null, existing.id,
+      ]));
+      return existing.id;
+    }
+    const res = this.db.prepare(`
+      INSERT INTO structured_mappings (
+        run_id, document_id, section_id, collection_path, source_format,
+        row_count, start_line, end_line, profile_json, records_json,
+        mapping_json, materialized_rows, status
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(...bindArgs([
+      m.runId ?? null, m.documentId, m.sectionId ?? null, m.collectionPath, m.sourceFormat,
+      m.rowCount ?? 0, m.startLine ?? null, m.endLine ?? null, profileJson, recordsJson,
+      mappingJson, m.materializedRows ?? 0, m.status ?? 'profiled',
+    ]));
+    return Number(res.lastInsertRowid);
+  }
+
+  getStructuredMappings({ status = null, documentId = null } = {}) {
+    const clauses = ['1=1'];
+    const params = [];
+    if (status) {
+      clauses.push('sm.status = ?');
+      params.push(status);
+    }
+    if (documentId !== null && documentId !== undefined) {
+      clauses.push('sm.document_id = ?');
+      params.push(documentId);
+    }
+    return this.db.prepare(`
+      SELECT sm.*, d.source_path, d.title AS document_title
+      FROM structured_mappings sm
+      JOIN documents d ON d.id = sm.document_id
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY sm.document_id ASC, sm.id ASC
+    `).all(...params);
+  }
+
+  updateStructuredMapping(id, { mapping = undefined, materializedRows = undefined, status = undefined } = {}) {
+    const sets = [];
+    const params = [];
+    if (mapping !== undefined) {
+      sets.push('mapping_json = ?');
+      params.push(mapping === null ? null : (typeof mapping === 'string' ? mapping : JSON.stringify(mapping)));
+    }
+    if (materializedRows !== undefined) {
+      sets.push('materialized_rows = ?');
+      params.push(materializedRows);
+    }
+    if (status !== undefined) {
+      sets.push('status = ?');
+      params.push(status);
+    }
+    if (sets.length === 0) return;
+    params.push(id);
+    this.db.prepare(`UPDATE structured_mappings SET ${sets.join(', ')} WHERE id = ?`).run(...bindArgs(params));
   }
 
   getChunks(documentId = null, { status = null, maxSectionIndex = null, onlySectionIndex = null } = {}) {
