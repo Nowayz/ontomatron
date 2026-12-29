@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { normalizeKey, bindArgs } from '../db/store.js';
+import { safeTruncate } from './encoding.js';
 
 /**
  * Declarative Mapping & Zero-Token Deterministic Bulk Materializer (Track 2).
@@ -419,7 +420,7 @@ export function materializeStructuredCollection({
         lookupMaps[`${collectionPath}.${pkField}`].set(pkStr, entityId);
       }
 
-      const quoteSnippet = `${collectionPath}[${i}]: ${rawLabel}`.slice(0, 240);
+      const quoteSnippet = safeTruncate(`${collectionPath}[${i}]: ${rawLabel}`, 240);
       insProv.run(...bindArgs(['structured_mappings', mappingRow.id, quoteSnippet, mappingRow.start_line ?? 1, mappingRow.end_line ?? 1]));
 
       for (const af of aliasFields) {
@@ -465,7 +466,7 @@ export function materializeStructuredCollection({
         const ancEntries = Object.entries(ancestralContext)
           .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
           .slice(0, 6)
-          .map(([k, v]) => `${k}=${String(v).slice(0, 60)}`);
+          .map(([k, v]) => `${k}=${safeTruncate(String(v), 60)}`);
         if (ancEntries.length > 0) ctxParts.push(`Context: ${ancEntries.join('; ')}`);
 
         freeTextChunks.push({

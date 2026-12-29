@@ -2,6 +2,7 @@ import { bindArgs, normalizeKey } from '../db/store.js';
 import { extractJsonFromText } from '../llm/client.js';
 import { normalizeLabel, semanticSimilarity } from '../scion/similarity.js';
 import { materializeAllStructuredMappings } from '../ingest/structured_mapper.js';
+import { safeTruncate } from '../ingest/encoding.js';
 
 /**
  * Schema-driven, domain-agnostic Instance Extraction:
@@ -17,6 +18,7 @@ const VALID_EPISTEMIC = new Set([
 
 export function normalizeForQuoteMatch(text) {
   return String(text ?? '')
+    .normalize('NFC')
     .replace(/[\u2018\u2019'`]/g, "'")
     .replace(/[\u201C\u201D"]/g, '"')
     .replace(/[\u2013\u2014—–]/g, '-')
@@ -70,7 +72,7 @@ export function groundQuoteInChunk(quote, chunkText, chunkStartLine = 1, chunkEn
   const exact = findRange(normQuote);
   if (exact) return exact;
   if (normQuote.length > 45) {
-    const prefixHit = findRange(normQuote.slice(0, 45).trim());
+    const prefixHit = findRange(safeTruncate(normQuote, 45).trim());
     if (prefixHit) return prefixHit;
   }
   return { verified: false, startLine: chunkStartLine, endLine: chunkEndLine ?? chunkStartLine };
@@ -276,7 +278,7 @@ function persistChunkExtraction({ store, chunk, payload, schema, runId }) {
       recordId,
       chunkId: chunk.id,
       sectionId: chunk.section_id,
-      quote: String(quote).trim().slice(0, 400),
+      quote: safeTruncate(String(quote).trim(), 400),
       verifiedInChunk: g.verified,
       startLine: g.startLine,
       endLine: g.endLine,
@@ -375,7 +377,7 @@ function persistChunkExtraction({ store, chunk, payload, schema, runId }) {
       const timeOrder = chunk.chunk_index * 100 + i;
       const res = insEvt.run(...bindArgs([
         String(ev.type || 'Event').trim(),
-        String(ev.title || ev.summary || ev.type || 'Event').trim().slice(0, 180),
+        safeTruncate(String(ev.title || ev.summary || ev.type || 'Event').trim(), 180),
         ev.summary ? String(ev.summary).trim() : null,
         locId, ev.location || null, ev.time_expr || null, timeOrder,
         chunk.section_id, chunk.id, canonicalizeEpistemic(ev.epistemic),

@@ -2,17 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { safeTruncate } from '../ingest/encoding.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_SQL_PATH = path.join(__dirname, 'schema.sql');
 
 export function normalizeKey(str) {
   return String(str ?? '')
+    .normalize('NFC')
     .toLowerCase()
     .replace(/[\u2018\u2019'`]/g, "'")
     .replace(/[\u201C\u201D"]/g, '')
     .replace(/[_\-\/]+/g, ' ')
-    .replace(/[^a-z0-9\s']/g, ' ')
+    .replace(/[^\p{L}\p{N}\s']/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -385,7 +387,7 @@ export class OntoStore {
       a.runId ?? null, a.stage, a.module, a.targetId ?? null, a.attemptNum ?? 1,
       !!a.parseOk, !!a.contractOk, !!a.fallbackUsed, a.fallbackReason ?? null,
       a.promptTokens ?? 0, a.cachedTokens ?? 0, a.completionTokens ?? 0, Math.round(a.latencyMs ?? 0),
-      a.rawOutput ? String(a.rawOutput).slice(0, 60_000) : null,
+      a.rawOutput ? safeTruncate(String(a.rawOutput), 60_000) : null,
       a.errorMessage ?? null,
     ]));
   }
@@ -618,11 +620,10 @@ export class OntoStore {
       this.db.prepare('UPDATE events SET location_entity_id = ? WHERE location_entity_id = ?').run(tgt, src);
       this.db.prepare('UPDATE event_arguments SET entity_id = ? WHERE entity_id = ?').run(tgt, src);
 
-      const mergedDesc = [tgtRow.description, srcRow.description]
+      const mergedDesc = safeTruncate([tgtRow.description, srcRow.description]
         .filter(Boolean)
         .filter((v, i, arr) => arr.indexOf(v) === i)
-        .join(' | ')
-        .slice(0, 1200) || null;
+        .join(' | '), 1200) || null;
       let mergedProps = tgtRow.properties_json || srcRow.properties_json || null;
       if (tgtRow.properties_json && srcRow.properties_json) {
         try {

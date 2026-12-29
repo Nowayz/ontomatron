@@ -1,4 +1,5 @@
 import { normalizeLabel, semanticSimilarity } from './similarity.js';
+import { safeSliceWindow, safeTruncate } from '../ingest/encoding.js';
 
 /**
  * SCION Stage 2A: Domain-Agnostic Candidate Space Construction (scion_candidate_package_v1).
@@ -48,7 +49,7 @@ function snippetAround(text, idx, len = 30, maxChars = 180) {
   const cleaned = String(text ?? '').replace(/\s+/g, ' ');
   const start = Math.max(0, idx - Math.floor(maxChars / 3));
   const end = Math.min(cleaned.length, idx + len + Math.floor(maxChars / 2));
-  return cleaned.slice(start, end).trim();
+  return safeSliceWindow(cleaned, start, end).trim();
 }
 
 function findEvidenceInChunks(chunks, needle, maxEvidence = 3) {
@@ -383,7 +384,7 @@ export function candidatePackageToPrompt(pkg, maxChars = 7500) {
   lines.push((pkg.roles || []).map((r) => `${r.id}:${r.role}`).join(', '));
 
   const out = lines.join('\n');
-  return out.length <= maxChars ? out : `${out.slice(0, maxChars)}\n...[truncated]`;
+  return out.length <= maxChars ? out : `${safeTruncate(out, maxChars)}\n...[truncated]`;
 }
 
 /**

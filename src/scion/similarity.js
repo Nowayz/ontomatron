@@ -5,10 +5,11 @@
 
 export function normalizeLabel(value) {
   return String(value ?? '')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .normalize('NFC')
+    .replace(/([\p{Ll}\p{Lo}\p{N}])(\p{Lu})/gu, '$1 $2')
     .toLowerCase()
     .replace(/[_\-\/\.]+/g, ' ')
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -78,9 +79,10 @@ export function textVector(label) {
     vec.set(`b:${bg}`, (vec.get(`b:${bg}`) || 0) + 0.4);
   }
   const compact = `^${norm.replace(/\s+/g, '_')}$`;
+  const chars = [...compact];
   for (let n = 3; n <= 4; n++) {
-    for (let i = 0; i + n <= compact.length; i++) {
-      const g = compact.slice(i, i + n);
+    for (let i = 0; i + n <= chars.length; i++) {
+      const g = chars.slice(i, i + n).join('');
       vec.set(`c${n}:${g}`, (vec.get(`c${n}:${g}`) || 0) + 0.75);
     }
   }

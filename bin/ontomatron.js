@@ -5,6 +5,7 @@ import path from 'node:path';
 import { loadConfig } from '../src/config.js';
 import { OntoStore } from '../src/db/store.js';
 import { ingestPath } from '../src/ingest/chunker.js';
+import { decodeFile } from '../src/ingest/encoding.js';
 import { LlmClient } from '../src/llm/client.js';
 import { loadOntologyFile } from '../src/scion/ontology_loader.js';
 import { buildCandidatePackage } from '../src/scion/candidates.js';
@@ -56,6 +57,8 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
   const packages = ingestPath(inputPath, {
     targetWords: cfg.chunkTargetWords,
     maxWords: cfg.chunkMaxWords,
+    maxBytes: cfg.chunkMaxBytes,
+    encoding: cfg.encoding,
   });
 
   let primaryDocId = null;
@@ -261,14 +264,17 @@ async function main() {
     scionMode: flags.mode,
     port: flags.port,
     host: flags.host,
+    encoding: flags.encoding,
+    chunkMaxBytes: flags['max-bytes'] ? Number(flags['max-bytes']) : null,
   });
 
   if (command === 'help' || flags.help) {
     console.log(`Ontomatron — Domain-Agnostic SCOPE/SCION Knowledge Graph System of Record (Zero Deps, SQLite3)
 
 Commands:
-  profile <file|dir> [--min-rows N]                                 Inspect 3-track shape, profiles & inferred FKs (zero LLM)
-  induce <file|dir> [--mode full|lite] [--base-ontology <file>]   Ingest corpus + zero-prior SCION induction (+ optional fusion)
+  profile <file|dir> [--min-rows N] [--encoding ENC] [--max-bytes N]  Inspect 3-track shape, encoding, profiles & FKs (zero LLM)
+  induce <file|dir> [--mode full|lite] [--base-ontology <file>]      Ingest corpus + zero-prior SCION induction (+ optional fusion)
+         [--encoding ENC] [--max-bytes N]
   extract [--max-sections N] [--section N] [--max-chunks N]         Resumable schema-driven extraction (+ Track 2 materialize)
           [--skip-structured] [--no-llm-map]
   resolve [--no-llm] [--max-pairs N]                                Cross-chunk entity resolution & alias linking
@@ -293,16 +299,21 @@ Commands:
 
   if (command === 'profile') {
     const inputPath = args[0];
-    if (!inputPath) throw new Error('Usage: ontomatron profile <file|dir> [--min-rows N]');
+    if (!inputPath) throw new Error('Usage: ontomatron profile <file|dir> [--min-rows N] [--encoding ENC] [--max-bytes N]');
     const packages = ingestPath(inputPath, {
       targetWords: cfg.chunkTargetWords,
       maxWords: cfg.chunkMaxWords,
+      maxBytes: cfg.chunkMaxBytes,
+      encoding: cfg.encoding,
       structuredMinRows: flags['min-rows'] ? Number(flags['min-rows']) : 4,
     });
     const report = {
       documents: packages.map((p) => ({
         source_path: p.document.sourcePath,
         format: p.document.format,
+        encoding: p.document.metadata?.encoding || 'unknown',
+        encoding_source: p.document.metadata?.encoding_source || 'unknown',
+        had_bom: Boolean(p.document.metadata?.had_bom),
         sections: p.sections.length,
         track_1_and_3_chunks: p.chunks.length,
         track_2_collections: (p.structuredCollections || []).map((c) => ({
@@ -407,7 +418,7 @@ Commands:
       case 'bench': {
         const qPath = flags.questions;
         if (!qPath) throw new Error('Usage: ontomatron bench --questions <questions.json> [--out report.md]');
-        const questions = JSON.parse(fs.readFileSync(path.resolve(qPath), 'utf8'));
+        const questions = JSON.parse(decodeFile(path.resolve(qPath)).text);
         const bench = await runCompetencyBenchmark({
           llm, engine, questions,
           title: flags.title || `Ontomatron Benchmark (${path.basename(qPath)})`,

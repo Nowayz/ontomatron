@@ -15,6 +15,15 @@ import {
   profileCollection,
   inferCrossCollectionLinks,
 } from './profiler.js';
+import {
+  decodeBuffer,
+  decodeFile,
+  ensureWellFormedUnicode,
+  utf8ByteLength,
+  countUnicodeWords,
+  safeTruncate,
+  splitOversizedTextSafely,
+} from './encoding.js';
 
 /**
  * Format-agnostic, zero-dependency 3-Track Structure-Aware Corpus Loader.
@@ -44,8 +53,7 @@ function sha256(str) {
 }
 
 function countWords(text) {
-  const m = String(text ?? '').match(/\S+/g);
-  return m ? m.length : 0;
+  return countUnicodeWords(text);
 }
 
 function detectFormat(filePath) {
@@ -63,7 +71,7 @@ function formatContextHeader(baseParts = [], ancestralContext = null) {
     const entries = Object.entries(ancestralContext)
       .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== '')
       .slice(0, 12)
-      .map(([k, v]) => `${k}=${String(v).slice(0, 80)}`);
+      .map(([k, v]) => `${k}=${safeTruncate(String(v), 80)}`);
     if (entries.length > 0) {
       parts.push(`Context: ${entries.join('; ')}`);
     }
@@ -136,18 +144,67 @@ function indexLines(rawText, lineOffset = 0) {
   return { normalized, lines };
 }
 
-function packParagraphsIntoChunks(section, paragraphs, { targetWords, maxWords, chunkOffset = 0, contextHeader = null }) {
+function packParagraphsIntoChunks(section, paragraphs, { targetWords, maxWords, maxChars = null, maxBytes = null, chunkOffset = 0, contextHeader = null }) {
+  const effMaxChars = maxChars ?? Math.max(8000, maxWords * 12);
+  const effMaxBytes = maxBytes ?? Math.max(16384, maxWords * 32);
+
+  // Expand any oversized paragraph hierarchically (lines -> sentences -> words -> graphemes)
+  const units = [];
+  for (const para of paragraphs) {
+    const pText = ensureWellFormedUnicode(para.text, { normalize: false });
+    const pWords = countWords(pText);
+    const pBytes = utf8ByteLength(pText);
+    if (pWords > maxWords || pText.length > effMaxChars || pBytes > effMaxBytes) {
+      const pieces = splitOversizedTextSafely(pText, {
+        maxWords,
+        maxChars: effMaxChars,
+        maxBytes: effMaxBytes,
+        startLine: para.startLine,
+        startChar: para.startChar,
+      });
+      for (const pc of pieces) {
+        units.push({
+          startLine: pc.startLine,
+          endLine: pc.endLine,
+          startChar: pc.startChar,
+          endChar: pc.endChar,
+          text: pc.text,
+          words: pc.words,
+          chars: pc.text.length,
+          bytes: pc.byteLength,
+          wasSplit: true,
+        });
+      }
+    } else {
+      units.push({
+        ...para,
+        text: pText,
+        words: pWords,
+        chars: pText.length,
+        bytes: pBytes,
+        wasSplit: false,
+      });
+    }
+  }
+
   const chunks = [];
   let bucket = [];
   let bucketWords = 0;
+  let bucketChars = 0;
+  let bucketBytes = 0;
   let subIdx = 0;
 
   const flush = () => {
     if (bucket.length === 0) return;
-    const text = bucket.map((p) => p.text).join('\n\n').trim();
+    const joined = bucket.every((u) => u.wasSplit)
+      ? bucket.map((p) => p.text).join('')
+      : bucket.map((p) => p.text).join('\n\n');
+    const text = joined.trim();
     if (!text) {
       bucket = [];
       bucketWords = 0;
+      bucketChars = 0;
+      bucketBytes = 0;
       return;
     }
     subIdx++;
@@ -169,14 +226,25 @@ function packParagraphsIntoChunks(section, paragraphs, { targetWords, maxWords, 
     });
     bucket = [];
     bucketWords = 0;
+    bucketChars = 0;
+    bucketBytes = 0;
   };
 
-  for (const para of paragraphs) {
-    if (bucket.length > 0 && bucketWords + para.words > maxWords) {
+  for (const para of units) {
+    const sepChars = bucket.length > 0 && !para.wasSplit ? 2 : 0;
+    if (
+      bucket.length > 0 && (
+        bucketWords + para.words > maxWords ||
+        bucketChars + sepChars + para.chars > effMaxChars ||
+        bucketBytes + sepChars + para.bytes > effMaxBytes
+      )
+    ) {
       flush();
     }
     bucket.push(para);
     bucketWords += para.words;
+    bucketChars += sepChars + para.chars;
+    bucketBytes += sepChars + para.bytes;
     if (bucketWords >= targetWords && bucket.length > 1) {
       flush();
     }
@@ -193,7 +261,7 @@ function normalizeHeadingKey(raw) {
 // Track 1: Prose chunking with headings + breadcrumb contextHeader
 // ---------------------------------------------------------------------------
 
-function chunkPlainProse(rawText, { sourcePath, format, targetWords, maxWords, lineOffset = 0, sectionOffset = 0, chunkOffset = 0, ancestralContext = null }) {
+function chunkPlainProse(rawText, { sourcePath, format, targetWords, maxWords, maxChars = null, maxBytes = null, lineOffset = 0, sectionOffset = 0, chunkOffset = 0, ancestralContext = null }) {
   const { normalized, lines } = indexLines(rawText, lineOffset);
   const docTitle = path.basename(sourcePath, path.extname(sourcePath));
 
@@ -272,7 +340,7 @@ function chunkPlainProse(rawText, { sourcePath, format, targetWords, maxWords, l
             }
             tLines.push(tr);
           }
-          if (tLines.length > 0) tocTitles.set(tocSlice[t].key, tLines.join(' ').slice(0, 180));
+          if (tLines.length > 0) tocTitles.set(tocSlice[t].key, safeTruncate(tLines.join(' '), 180));
         }
         headings = rawHeadings.slice(repeatAt);
       }
@@ -299,7 +367,7 @@ function chunkPlainProse(rawText, { sourcePath, format, targetWords, maxWords, l
     };
     sections.push(sec);
     const ctxHdr = formatContextHeader([`Document: ${docTitle}`, `Section: ${sec.label}`], ancestralContext);
-    const packed = packParagraphsIntoChunks(sec, paragraphs, { targetWords, maxWords, chunkOffset, contextHeader: ctxHdr });
+    const packed = packParagraphsIntoChunks(sec, paragraphs, { targetWords, maxWords, maxChars, maxBytes, chunkOffset, contextHeader: ctxHdr });
     chunks.push(...packed);
     totalWords = packed.reduce((s, c) => s + c.wordCount, 0);
   } else {
@@ -329,6 +397,8 @@ function chunkPlainProse(rawText, { sourcePath, format, targetWords, maxWords, l
       const packed = packParagraphsIntoChunks(sec, paragraphs, {
         targetWords,
         maxWords,
+        maxChars,
+        maxBytes,
         chunkOffset: chunkOffset + chunks.length,
         contextHeader: ctxHdr,
       });
@@ -504,7 +574,7 @@ function parseStructuredDataCorpus(data, { rawText, sourcePath, format, structur
   });
 }
 
-function parseJsonlOrNdjsonCorpus(rawText, { sourcePath, format, targetWords, maxWords, structuredMinRows }) {
+function parseJsonlOrNdjsonCorpus(rawText, { sourcePath, format, targetWords, maxWords, maxChars = null, maxBytes = null, structuredMinRows }) {
   const { lines } = indexLines(rawText);
   const parsedRecords = [];
   let proseCount = 0;
@@ -573,6 +643,8 @@ function parseJsonlOrNdjsonCorpus(rawText, { sourcePath, format, targetWords, ma
       const packed = packParagraphsIntoChunks(sec, paras, {
         targetWords,
         maxWords,
+        maxChars,
+        maxBytes,
         chunkOffset: chunks.length,
         contextHeader: ctxHdr,
       });
@@ -604,7 +676,7 @@ function parseJsonlOrNdjsonCorpus(rawText, { sourcePath, format, targetWords, ma
     });
   }
 
-  return parseHybridProseCorpus(rawText, { sourcePath, format, targetWords, maxWords, structuredMinRows });
+  return parseHybridProseCorpus(rawText, { sourcePath, format, targetWords, maxWords, maxChars, maxBytes, structuredMinRows });
 }
 
 function parseCsvOrTsvCorpus(rawText, { sourcePath, format, structuredMinRows }) {
@@ -650,7 +722,7 @@ function parseCsvOrTsvCorpus(rawText, { sourcePath, format, structuredMinRows })
   });
 }
 
-function parseHtmlCorpus(rawText, { sourcePath, targetWords, maxWords, structuredMinRows }) {
+function parseHtmlCorpus(rawText, { sourcePath, targetWords, maxWords, maxChars = null, maxBytes = null, structuredMinRows }) {
   const blocks = extractHtmlBlocks(rawText);
   const sections = [];
   const chunks = [];
@@ -663,7 +735,7 @@ function parseHtmlCorpus(rawText, { sourcePath, targetWords, maxWords, structure
     if (block.kind === 'table' && block.rows && block.rows.length > 0) {
       tableIdx++;
       const col = {
-        collectionPath: `$html_table_${tableIdx}${block.caption ? `(${block.caption.slice(0, 32)})` : ''}`,
+        collectionPath: `$html_table_${tableIdx}${block.caption ? `(${safeTruncate(block.caption, 32)})` : ''}`,
         sourceName,
         sourceFormat: 'html_table',
         rows: block.rows,
@@ -691,6 +763,8 @@ function parseHtmlCorpus(rawText, { sourcePath, targetWords, maxWords, structure
         format: 'md',
         targetWords,
         maxWords,
+        maxChars,
+        maxBytes,
         lineOffset: Math.max(0, (block.startLine || 1) - 1),
         sectionOffset: sections.length,
         chunkOffset: chunks.length,
@@ -713,7 +787,7 @@ function parseHtmlCorpus(rawText, { sourcePath, targetWords, maxWords, structure
   });
 }
 
-function parseHybridProseCorpus(rawText, { sourcePath, format, targetWords, maxWords, structuredMinRows }) {
+function parseHybridProseCorpus(rawText, { sourcePath, format, targetWords, maxWords, maxChars = null, maxBytes = null, structuredMinRows }) {
   const segments = segmentHybridText(rawText, format);
   const sections = [];
   const chunks = [];
@@ -735,6 +809,8 @@ function parseHybridProseCorpus(rawText, { sourcePath, format, targetWords, maxW
         format,
         targetWords,
         maxWords,
+        maxChars,
+        maxBytes,
         lineOffset: Math.max(0, (seg.startLine || 1) - 1),
         sectionOffset: sections.length,
         chunkOffset: chunks.length,
@@ -847,81 +923,105 @@ function parseHybridProseCorpus(rawText, { sourcePath, format, targetWords, maxW
 // ---------------------------------------------------------------------------
 
 export function chunkText(
-  rawText,
+  rawInput,
   {
     sourcePath = '<memory>',
     format = null,
     targetWords = 1200,
     maxWords = 1600,
+    maxChars = null,
+    maxBytes = null,
     structuredMinRows = DEFAULT_STRUCTURED_MIN_ROWS,
+    encoding = 'auto',
+    normalize = 'NFC',
+    allowBinary = false,
+    _decoded = null,
   } = {},
 ) {
+  const decoded = _decoded || decodeBuffer(rawInput, { encoding, normalize, allowBinary });
+  const rawText = decoded.text;
   const fmt = (format || detectFormat(sourcePath)).toLowerCase();
 
+  let out;
   if (fmt === 'jsonl' || fmt === 'ndjson') {
-    return parseJsonlOrNdjsonCorpus(rawText, { sourcePath, format: fmt, targetWords, maxWords, structuredMinRows });
-  }
-  if (fmt === 'json') {
+    out = parseJsonlOrNdjsonCorpus(rawText, { sourcePath, format: fmt, targetWords, maxWords, maxChars, maxBytes, structuredMinRows });
+  } else if (fmt === 'json') {
     let data;
     try {
       data = JSON.parse(rawText);
     } catch {
-      return parseHybridProseCorpus(rawText, { sourcePath, format: 'json', targetWords, maxWords, structuredMinRows });
+      out = parseHybridProseCorpus(rawText, { sourcePath, format: 'json', targetWords, maxWords, maxChars, maxBytes, structuredMinRows });
     }
-    if (data && typeof data === 'object' && !Array.isArray(data) &&
-        typeof (data.text ?? data.content ?? data.passage ?? data.body) === 'string' &&
-        String(data.text ?? data.content ?? data.passage ?? data.body).length > 200) {
-      const text = String(data.text ?? data.content ?? data.passage ?? data.body);
-      const out = parseHybridProseCorpus(text, { sourcePath, format: 'json', targetWords, maxWords, structuredMinRows });
-      out.document.title = data.title || out.document.title;
-      out.document.sha256 = sha256(rawText);
-      return out;
+    if (!out) {
+      if (data && typeof data === 'object' && !Array.isArray(data) &&
+          typeof (data.text ?? data.content ?? data.passage ?? data.body) === 'string' &&
+          String(data.text ?? data.content ?? data.passage ?? data.body).length > 200) {
+        const text = String(data.text ?? data.content ?? data.passage ?? data.body);
+        out = parseHybridProseCorpus(text, { sourcePath, format: 'json', targetWords, maxWords, maxChars, maxBytes, structuredMinRows });
+        out.document.title = data.title || out.document.title;
+      } else {
+        out = parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'json', structuredMinRows });
+      }
     }
-    return parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'json', structuredMinRows });
-  }
-  if (fmt === 'csv' || fmt === 'tsv') {
-    return parseCsvOrTsvCorpus(rawText, { sourcePath, format: fmt, structuredMinRows });
-  }
-  if (fmt === 'yaml' || fmt === 'yml') {
+  } else if (fmt === 'csv' || fmt === 'tsv') {
+    out = parseCsvOrTsvCorpus(rawText, { sourcePath, format: fmt, structuredMinRows });
+  } else if (fmt === 'yaml' || fmt === 'yml') {
     const data = parseYamlSubset(rawText);
-    return parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'yaml', structuredMinRows });
-  }
-  if (fmt === 'toml' || fmt === 'ini') {
+    out = parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'yaml', structuredMinRows });
+  } else if (fmt === 'toml' || fmt === 'ini') {
     const data = parseTomlIni(rawText);
-    return parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'toml', structuredMinRows });
-  }
-  if (fmt === 'xml') {
+    out = parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'toml', structuredMinRows });
+  } else if (fmt === 'xml') {
     const data = parseXmlTree(rawText);
-    return parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'xml', structuredMinRows });
-  }
-  if (fmt === 'log') {
+    out = parseStructuredDataCorpus(data, { rawText, sourcePath, format: 'xml', structuredMinRows });
+  } else if (fmt === 'log') {
     const logParsed = parseStructuredLog(rawText);
     if (logParsed && logParsed.records.length > 0) {
-      return parseStructuredDataCorpus(logParsed.records, {
+      out = parseStructuredDataCorpus(logParsed.records, {
         rawText,
         sourcePath,
         format: logParsed.format,
         structuredMinRows,
         extraMetadata: { log_parse_rate: Number(logParsed.parseRate.toFixed(3)) },
       });
+    } else {
+      out = parseHybridProseCorpus(rawText, { sourcePath, format: 'log', targetWords, maxWords, maxChars, maxBytes, structuredMinRows });
     }
-    return parseHybridProseCorpus(rawText, { sourcePath, format: 'log', targetWords, maxWords, structuredMinRows });
+  } else if (fmt === 'html' || fmt === 'htm') {
+    out = parseHtmlCorpus(rawText, { sourcePath, targetWords, maxWords, maxChars, maxBytes, structuredMinRows });
+  } else {
+    out = parseHybridProseCorpus(rawText, { sourcePath, format: fmt, targetWords, maxWords, maxChars, maxBytes, structuredMinRows });
   }
-  if (fmt === 'html' || fmt === 'htm') {
-    return parseHtmlCorpus(rawText, { sourcePath, targetWords, maxWords, structuredMinRows });
-  }
-  return parseHybridProseCorpus(rawText, { sourcePath, format: fmt, targetWords, maxWords, structuredMinRows });
+
+  out.document.sha256 = decoded.rawSha256;
+  out.document.metadata = {
+    ...(out.document.metadata || {}),
+    encoding: decoded.encoding,
+    encoding_source: decoded.source,
+    had_bom: decoded.hadBom,
+    had_replacement_chars: decoded.hadReplacementChars,
+    replacement_count: decoded.replacementCount,
+    byte_length: decoded.byteLength,
+  };
+  return out;
 }
 
 export function chunkFile(filePath, opts = {}) {
   const absPath = path.resolve(filePath);
-  const raw = fs.readFileSync(absPath, 'utf8');
-  return chunkText(raw, {
+  const decoded = decodeFile(absPath, {
+    encoding: opts.encoding || 'auto',
+    normalize: opts.normalize ?? 'NFC',
+    allowBinary: opts.allowBinary ?? false,
+  });
+  return chunkText(decoded.text, {
     sourcePath: absPath,
     format: opts.format,
     targetWords: opts.targetWords,
     maxWords: opts.maxWords,
+    maxChars: opts.maxChars ?? null,
+    maxBytes: opts.maxBytes ?? null,
     structuredMinRows: opts.structuredMinRows ?? DEFAULT_STRUCTURED_MIN_ROWS,
+    _decoded: decoded,
   });
 }
 

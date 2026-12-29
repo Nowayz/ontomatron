@@ -22,6 +22,8 @@ export function loadConfig(overrides = {}) {
     scionMode: (overrides.scionMode || process.env.ONTOMATRON_SCION_MODE || 'full').toLowerCase() === 'lite' ? 'lite' : 'full',
     chunkTargetWords: Number(overrides.chunkTargetWords || 1350),
     chunkMaxWords: Number(overrides.chunkMaxWords || 1700),
+    chunkMaxBytes: overrides.chunkMaxBytes ? Number(overrides.chunkMaxBytes) : (process.env.ONTOMATRON_MAX_BYTES ? Number(process.env.ONTOMATRON_MAX_BYTES) : null),
+    encoding: overrides.encoding || process.env.ONTOMATRON_ENCODING || 'auto',
     extractEffort: overrides.extractEffort || process.env.ONTOMATRON_EXTRACT_EFFORT || 'off',
     schemaEffort: overrides.schemaEffort || process.env.ONTOMATRON_SCHEMA_EFFORT || 'low',
     qaEffort: overrides.qaEffort || process.env.ONTOMATRON_QA_EFFORT || 'low',

@@ -4,8 +4,17 @@
  * XML tree, NDJSON/logfmt logs, HTML <table> extraction, and hybrid prose+data segmentation.
  */
 
+import { ensureWellFormedUnicode } from './encoding.js';
+
 function normalizeNewlines(raw) {
-  return String(raw ?? '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  return ensureWellFormedUnicode(raw, { normalize: false }).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+}
+
+function codePointToChar(cp) {
+  if (Number.isInteger(cp) && cp >= 0 && cp <= 0x10ffff && !(cp >= 0xd800 && cp <= 0xdfff)) {
+    return String.fromCodePoint(cp);
+  }
+  return '\uFFFD';
 }
 
 function decodeXmlEntities(str) {
@@ -16,8 +25,8 @@ function decodeXmlEntities(str) {
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    .replace(/&#(\d+);/g, (_, n) => codePointToChar(Number(n)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => codePointToChar(parseInt(h, 16)));
 }
 
 function coerceScalar(raw) {

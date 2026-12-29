@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { decodeFile } from '../ingest/encoding.js';
 
 /**
  * Loads an optional base ontology package (O_base) from JSON or basic RDF Turtle (.ttl).
@@ -73,7 +74,7 @@ function parseTurtleOntology(raw, name) {
 
 export function loadOntologyFile(filePath) {
   const abs = path.resolve(filePath);
-  const raw = fs.readFileSync(abs, 'utf8');
+  const raw = decodeFile(abs).text;
   const ext = path.extname(abs).toLowerCase();
   const baseName = path.basename(abs, ext);
 

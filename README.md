@@ -66,11 +66,14 @@ Requires **Node.js >= 22.5** (tested on v24.22.3) and an OpenAI-compatible chat 
 # 1. Run unit tests (zero external dependencies)
 npm test
 
-# 2. Inspect 3-track shape, column profiles, and cross-file FKs (zero LLM calls)
+# 2. Inspect 3-track shape, encoding, column profiles, and cross-file FKs (zero LLM calls)
 node bin/ontomatron.js profile ./my-corpus
 
-# 3. Zero-prior run on ANY file or directory (16 supported extensions)
+# 3. Zero-prior run on ANY file or directory (16 supported extensions, auto encoding detection)
 node bin/ontomatron.js run ./my-corpus --mode full
+
+# 4. Override encoding or enforce strict UTF-8 byte ceiling per chunk when needed
+node bin/ontomatron.js induce ./my-corpus --encoding windows-1252 --max-bytes 16384
 
 # 4. Optional: conservatively fuse induced schema with an existing ontology (.json or .ttl)
 node bin/ontomatron.js induce ./my-corpus --mode full --base-ontology examples/ontologies/general_upper.json
@@ -85,6 +88,7 @@ Before chunking, Ontomatron inspects every input file and routes content across 
 - **Track 1 — Prose & SCOPE-native JSONL:** Sections heading-based text, Markdown prose, and `{ id, title?, text|content|passage }` JSONL records with breadcrumb `context_header`s.
 - **Track 2 — Structured Bulk Materialization (`rows >= 4`):** Character-level parsers extract tables and embedded arrays into `structured_mappings`, profile column types/cardinalities/PKs/labels, infer cross-collection & cross-file FKs (value-set inclusion `>= 0.75`), and deterministically materialize `entities`, `entity_aliases`, typed `entity_attributes`, and `relations` directly into SQLite (single transaction, zero LLM tokens per row). Any long `free_text_fields` (`>= 30 chars`) are queued as context-pinned `pending` chunks for Track 3 LLM extraction.
 - **Track 3 — Atomic Hybrid Blocks (`rows < 4`):** Small embedded JSON/YAML/TOML/XML/table blocks remain intact inside a single chunk with `context_header` carrying hoisted ancestral metadata (frontmatter, parent object siblings) and headers.
+- **Encoding & Boundary Safety:** Every file is decoded through a zero-dep streaming decoder ([`encoding.js`](src/ingest/encoding.js)) supporting BOMs (UTF-32LE/BE, UTF-8, UTF-16LE/BE), BOM-less UTF-16/32, XML/HTML charset declarations, strict UTF-8, damaged/mixed UTF-8 mojibake guards, and legacy encodings (Windows-1252, Shift-JIS, EUC-JP, GB18030, Big5, EUC-KR, Windows-1251, KOI8-R, Windows-1250, Macintosh). Oversized blocks split hierarchically across lines → sentences → words → grapheme clusters without ever bisecting a multi-byte sequence, UTF-16 surrogate pair, combining mark, or ZWJ emoji.
 
 Use `--no-llm-map` on `extract` for purely deterministic Track 2 mapping, or `--skip-structured` to skip Track 2 materialization.
 
