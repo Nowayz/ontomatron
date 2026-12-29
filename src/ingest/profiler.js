@@ -3,7 +3,7 @@
  * Works generically across JSON, CSV, TSV, YAML, TOML, XML, HTML tables, and structured logs.
  */
 
-const ID_NAME_RE = /(?:^id$|_id$|Id$|_key$|_code$|_uuid$|_ref$|^code$|^uuid$|^pk$)/;
+const ID_NAME_RE = /(?:^id$|_id$|Id$|_key$|_code$|_uuid$|_ref$|^code$|^uuid$|^pk$|^ident$|_ident$|^iso_|^cca[23]$|^ccn3$|^cveid$|^sku$|^iata|^icao)/i;
 const LABEL_NAME_RE = /(?:name|title|label|display|summary|heading|caption)/i;
 const DATE_VAL_RE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 const URL_VAL_RE = /^https?:\/\/\S+$/i;
@@ -273,7 +273,8 @@ export function profileCollection(collection) {
     const inferredType = inferValueType(nonNull);
     const samples = [...distinct].slice(0, 5);
 
-    const hasNameHint = ID_NAME_RE.test(name);
+    const cleanName = String(name).replace(/^@/, '');
+    const hasNameHint = ID_NAME_RE.test(cleanName);
     const isEnum = inferredType === 'text' && cardinality >= 2 && cardinality <= Math.min(12, Math.max(3, Math.floor(rowCount * 0.5))) && avgLen <= 32;
     const finalType = isEnum ? 'enum' : (hasNameHint && uniqueRatio >= 0.8 ? 'id' : inferredType);
 
@@ -288,12 +289,13 @@ export function profileCollection(collection) {
       samples,
     });
 
-    if (name !== '_parent_ref' && nullRate <= 0.05 && uniqueRatio >= 0.95 && avgLen <= 64 && nonNull.length >= 2) {
+    const isPkEligibleType = !['float', 'boolean', 'date', 'url', 'email'].includes(inferredType);
+    if (name !== '_parent_ref' && isPkEligibleType && nullRate <= 0.05 && uniqueRatio >= 0.95 && avgLen <= 64 && nonNull.length >= 2) {
       pkCandidates.push({
         name,
         score: (hasNameHint ? 2 : 0) + uniqueRatio - (avgLen / 200),
       });
-    } else if (name !== '_parent_ref' && hasNameHint && nullRate <= 0.1 && uniqueRatio >= 0.8 && avgLen <= 64) {
+    } else if (name !== '_parent_ref' && isPkEligibleType && hasNameHint && nullRate <= 0.1 && uniqueRatio >= 0.8 && avgLen <= 64) {
       pkCandidates.push({
         name,
         score: 1 + uniqueRatio,
@@ -303,11 +305,25 @@ export function profileCollection(collection) {
     if (name !== '_parent_ref' && (inferredType === 'text' || isEnum) && avgLen >= 2 && avgLen <= 60 && nullRate <= 0.25 && uniqueRatio >= 0.3) {
       labelCandidates.push({
         name,
-        score: (LABEL_NAME_RE.test(name) ? 3 : 0) + uniqueRatio - (Math.abs(avgLen - 18) / 60),
+        score: (LABEL_NAME_RE.test(cleanName) ? 3 : 0) + uniqueRatio - (Math.abs(avgLen - 18) / 60),
       });
     }
 
-    if (inferredType === 'text' && (avgLen >= 45 || maxLen >= 120) && spaceCount / Math.max(1, nonNull.length) >= 0.5) {
+    let urlLikeCount = 0;
+    for (const v of nonNull) {
+      if (/https?:\/\//i.test(String(v))) urlLikeCount++;
+    }
+    const urlLikeRatio = nonNull.length > 0 ? urlLikeCount / nonNull.length : 0;
+
+    const isShortTitleLike = LABEL_NAME_RE.test(cleanName) && avgLen < 100;
+    if (
+      inferredType === 'text' &&
+      !isShortTitleLike &&
+      urlLikeRatio < 0.4 &&
+      uniqueRatio >= 0.5 &&
+      avgLen >= 60 &&
+      spaceCount / Math.max(1, nonNull.length) >= 0.6
+    ) {
       freeTextFields.push(name);
     }
   }
@@ -360,7 +376,12 @@ export function inferCrossCollectionLinks(collections, { minInclusion = 0.75, mi
   const referenceLookups = {};
 
   for (const target of profiled) {
-    const pkFields = target.profile.primary_key_candidates.slice(0, 2);
+    const pkFields = target.profile.primary_key_candidates
+      .filter((pf) => {
+        const fObj = target.profile.fields.find((f) => f.name === pf);
+        return !fObj || fObj.avg_len <= 32;
+      })
+      .slice(0, 6);
     const labelField = target.profile.label_candidates[0] || pkFields[0] || null;
     if (pkFields.length === 0) continue;
 

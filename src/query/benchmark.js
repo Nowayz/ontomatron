@@ -10,7 +10,9 @@ export async function runCompetencyBenchmark({ llm, engine, questions, title = '
   for (let i = 0; i < questions.length; i++) {
     const q = questions[i];
     const out = await askGraph({ llm, engine, question: q.question, maxSteps: 10, effort });
-    const hasCitation = /\[[^\]]+L\d+/i.test(out.answer) || /\b(?:SECTION|SEC\.?|ARTICLE|PART|CHAPTER|CH\.?|REC_)\s*[\w-]+/i.test(out.answer);
+    const hasCitation = /\[[^\]]+L\d+/i.test(out.answer)
+      || /\b(?:SECTION|SEC\.?|ARTICLE|PART|CHAPTER|CH\.?|REC_)\s*[\w-]+/i.test(out.answer)
+      || /\[[^\]]*(?:\.(?:csv|tsv|json|jsonl|ndjson|xml|yaml|yml|toml|md|txt|html)|\$\w+)[^\]]*\]/i.test(out.answer);
     const hasNotRecorded = /not recorded|not in the (?:dataset|database|record|text)|no record|unspecified|absent/i.test(out.answer);
     const expectAbsent = Boolean(q.expect_not_recorded ?? q.expectNotRecorded);
     const nonEmpty = out.answer.trim().length > 40;

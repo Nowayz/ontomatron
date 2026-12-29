@@ -170,6 +170,7 @@ export class OntoStore {
       }
 
       const maxIdx = this.db.prepare('SELECT COALESCE(MAX(chunk_index), 0) AS m FROM chunks WHERE document_id = ?').get(documentId).m;
+      const hasSha = this.db.prepare('SELECT 1 FROM chunks WHERE sha256 = ? LIMIT 1');
       const insertChunk = this.db.prepare(`
         INSERT OR IGNORE INTO chunks (document_id, section_id, chunk_index, chunk_key, start_line, end_line, start_char, end_char, word_count, sha256, context_header, text, status)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
@@ -180,6 +181,8 @@ export class OntoStore {
       const chunkIds = [];
       let nextIdx = maxIdx;
       for (const ck of chunks) {
+        if (ck.sha256 && hasSha.get(ck.sha256)) continue;
+        nextIdx++;
         nextIdx++;
         const rawKey = ck.chunkKey || `struct_${nextIdx}`;
         const key = rawKey.startsWith('d') ? rawKey : `d${documentId}_${rawKey}`;

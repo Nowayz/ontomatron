@@ -187,17 +187,48 @@ export function buildCandidatePackage(
         .replace(/\([^)]*\)/g, '')
         .replace(/[_.-]+/g, ' ')
         .trim();
+      const evSnippet = {
+        chunk_key: `struct:${prof.source_name || prof.collection_path}`,
+        section_label: `${prof.source_name || 'structured'} :: ${prof.collection_path}`,
+        start_line: prof.start_line ?? 1,
+        match: colName || prof.collection_path,
+        snippet: `Collection ${prof.collection_path} (${prof.row_count} rows, format=${prof.source_format}); fields=[${(prof.fields || []).slice(0, 12).map((f) => f.name).join(', ')}]`,
+      };
       if (colName && colName.length >= 2) {
-        addTerm(entityMap, colName, null, 'structured_schema', 20 + Math.min(20, prof.row_count || 0));
+        addTerm(entityMap, colName, null, 'structured_schema', 20 + Math.min(20, prof.row_count || 0), { evidence: [evSnippet] });
+      }
+      // Key categorical/enum/date/relational fields contribute domain-neutral candidates for all-structured corpora
+      for (const f of (prof.fields || [])) {
+        const cleanF = String(f.name || '').replace(/^@/, '');
+        if (f.type === 'enum' && cleanF.length >= 3 && cleanF.length <= 28) {
+          addTerm(entityMap, cleanF.replace(/[_.]+/g, ' '), null, 'structured_schema', 6, {
+            evidence: [{ ...evSnippet, match: cleanF, snippet: `Field ${f.name} (enum, samples=[${(f.samples || []).slice(0, 4).join(', ')}])` }],
+          });
+        }
+        if (f.type === 'date' && cleanF.length >= 3 && cleanF.length <= 32) {
+          const evLabel = cleanF.replace(/[_.]+/g, '_').toLowerCase();
+          addTerm(evtMap, evLabel, null, 'structured_schema', 10, {
+            triggers: new Set([cleanF]),
+            trigger: cleanF,
+            evidence: [{ ...evSnippet, match: cleanF, snippet: `Date/timestamp field ${f.name} (samples=[${(f.samples || []).slice(0, 4).join(', ')}])` }],
+          });
+        }
       }
       for (const ln of (prof.inferred_links || [])) {
         const pred = String(ln.fromField || '')
+          .replace(/^@/, '')
           .replace(/^_/, '')
-          .replace(/(?:_id|Id|_key|_code|_ref|_uuid)$/, '')
+          .replace(/(?:_id|Id|_key|_code|_ref|_uuid|_ident)$/, '')
           .replace(/[^a-zA-Z0-9_]+/g, '_')
           .toLowerCase();
         if (pred && pred.length >= 2) {
-          addTerm(relMap, `has_${pred}`, null, 'structured_schema', 15);
+          const domName = String(ln.fromCollection || '').replace(/^\$(?:table|embedded_[a-z]+)?\.?/i, '').replace(/[_.-]+/g, ' ').trim() || null;
+          const rngName = String(ln.toCollection || '').replace(/^\$(?:table|embedded_[a-z]+)?\.?/i, '').replace(/[_.-]+/g, ' ').trim() || null;
+          addTerm(relMap, `has_${pred}`, null, 'structured_schema', 18, {
+            domain: domName,
+            range: rngName,
+            evidence: [{ ...evSnippet, match: ln.fromField, snippet: `Inferred FK ${ln.fromCollection}.${ln.fromField} -> ${ln.toCollection}.${ln.toField} (match=${ln.matchRate})` }],
+          });
         }
       }
     }

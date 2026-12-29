@@ -66,6 +66,7 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
   let totalChunks = 0;
   let totalWords = 0;
   const structuredProfiles = [];
+  const pendingStructured = [];
 
   for (const parsed of packages) {
     const docId = store.upsertDocument(parsed.document);
@@ -78,19 +79,7 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
     const docSections = store.getSections(docId);
     const defaultSecId = docSections[0]?.id ?? null;
     for (const col of (parsed.structuredCollections || [])) {
-      store.upsertStructuredMapping({
-        runId,
-        documentId: docId,
-        sectionId: defaultSecId,
-        collectionPath: col.collectionPath,
-        sourceFormat: col.sourceFormat,
-        rowCount: col.rowCount,
-        startLine: col.startLine,
-        endLine: col.endLine,
-        profile: col.profile,
-        records: col.rows,
-        status: 'profiled',
-      });
+      pendingStructured.push({ docId, defaultSecId, col });
       structuredProfiles.push(col.profile);
     }
   }
@@ -114,6 +103,22 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
 
   store.createRun({ id: runId, documentId: primaryDocId, command: 'induce', scionMode: mode, model: cfg.model, config: { mode, baseOntology: baseOntPath } });
 
+  for (const { docId, defaultSecId, col } of pendingStructured) {
+    store.upsertStructuredMapping({
+      runId,
+      documentId: docId,
+      sectionId: defaultSecId,
+      collectionPath: col.collectionPath,
+      sourceFormat: col.sourceFormat,
+      rowCount: col.rowCount,
+      startLine: col.startLine,
+      endLine: col.endLine,
+      profile: col.profile,
+      records: col.rows,
+      status: 'profiled',
+    });
+  }
+
   // Stage 2A: SCION zero-prior candidate mining across all ingested chunks + Track 2 structured profiles
   const dbChunks = store.getAllChunks();
   console.log(`[ontomatron] SCION Stage 2A: Mining candidate package (mode=${mode}, seedHints=${baseOntology ? 'base' : 'none'}, structuredProfiles=${structuredProfiles.length}) across ${dbChunks.length} chunks...`);
@@ -121,11 +126,19 @@ async function cmdInduce(cfg, store, llm, inputPath, flags) {
   store.saveCandidatePackage({ runId, documentId: primaryDocId, mode, pkg });
   console.log(`[ontomatron] Candidates: ${pkg.entities.length} entities, ${pkg.relationships.length} relations, ${pkg.events.length} events, ${pkg.roles.length} roles (hypernyms=${pkg.diagnostics.hypernym_count})`);
 
-  // Stage 2B: Contract-constrained LLM induction
-  console.log(`[ontomatron] SCION Stage 2B: Contract-constrained induction via ${cfg.model}...`);
-  const corpusSummary = `Corpus: ${packages.length} document(s), ${totalSections} sections, ${totalWords} words.`;
+  // Stage 2B: Contract-constrained LLM induction (with optional stakeholder lens)
+  const persona = flags.persona ? String(flags.persona) : null;
+  let lensQuestions = [];
+  if (flags['lens-questions']) {
+    const qRaw = decodeFile(path.resolve(String(flags['lens-questions']))).text;
+    const qParsed = JSON.parse(qRaw);
+    if (Array.isArray(qParsed)) lensQuestions = qParsed;
+  }
+  console.log(`[ontomatron] SCION Stage 2B: Contract-constrained induction via ${cfg.model}${persona ? ' (with persona lens)' : ''}...`);
+  const corpusSummary = `Corpus: ${packages.length} document(s), ${totalSections} sections, ${totalWords} words, ${structuredProfiles.length} structured collection(s).`;
   const { inducedSchema, controllability } = await runScionInduction({
     llm, store, runId, pkg, corpusSummary, schemaEffort: flags.effort || cfg.schemaEffort,
+    persona, competencyQuestions: lensQuestions,
   });
   const inducedVersionId = store.saveOntologyVersion({
     runId,
@@ -274,6 +287,7 @@ async function main() {
 Commands:
   profile <file|dir> [--min-rows N] [--encoding ENC] [--max-bytes N]  Inspect 3-track shape, encoding, profiles & FKs (zero LLM)
   induce <file|dir> [--mode full|lite] [--base-ontology <file>]      Ingest corpus + zero-prior SCION induction (+ optional fusion)
+         [--persona "<text>"] [--lens-questions <file.json>]
          [--encoding ENC] [--max-bytes N]
   extract [--max-sections N] [--section N] [--max-chunks N]         Resumable schema-driven extraction (+ Track 2 materialize)
           [--skip-structured] [--no-llm-map]

@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { normalizeKey, bindArgs } from '../db/store.js';
+import { extractJsonFromText } from '../llm/client.js';
 import { safeTruncate } from './encoding.js';
 
 /**
@@ -80,7 +82,7 @@ export function buildDeterministicMappingSpec(profile, inferredLinks = null) {
     || fields[0]?.name
     || null;
 
-  const freeTextFields = (profile.free_text_fields || []).filter((f) => fieldNames.has(f) && f !== labelField);
+  const freeTextFields = (profile.free_text_fields || []).filter((f) => fieldNames.has(f) && f !== labelField && f !== pkField);
   const freeTextSet = new Set(freeTextFields);
 
   const aliasFields = [];
@@ -179,17 +181,24 @@ function validateMappingSpec(spec, profile, inferredLinks) {
       : { name: a.name, value_type: a.value_type || 'string', unit: a.unit ?? detectUnitFromFieldName(a.name) }
   ));
 
+  const allowedFreeText = new Set(profile.free_text_fields || []);
+  const pkField = spec.pk_field || null;
+  const labelField = spec.label_field || pkField || null;
+  const constrainedFreeText = (spec.free_text_fields || []).filter(
+    (f) => allowedFreeText.has(f) && f !== pkField && f !== labelField,
+  );
+
   return {
     ok: true,
     spec: {
       origin: 'llm',
       entity_type: spec.entity_type.trim(),
-      pk_field: spec.pk_field || null,
-      label_field: spec.label_field || spec.pk_field || null,
+      pk_field: pkField,
+      label_field: labelField,
       alias_fields: spec.alias_fields || [],
       attribute_fields: normalizedAttrs,
       relation_mappings: mergedRels,
-      free_text_fields: spec.free_text_fields || [],
+      free_text_fields: constrainedFreeText,
     },
   };
 }
@@ -235,14 +244,20 @@ export async function proposeMappingSpecWithLlm({
       }
     : null;
 
+  const isWideSchema = (profile.fields || []).length > 25;
+  const wideHint = isWideSchema
+    ? 'This collection has many columns (>25). Select ONLY the semantically core attribute_fields (skip repetitive localized translation duplicates).'
+    : '';
+
   const systemPrompt = [
     'You are a schema mapping engine for a domain-agnostic knowledge graph.',
     'Given a structural column profile, at most 5 sample rows, inferred foreign keys, and an optional active ontology,',
     'output STRICT JSON describing how to deterministically map rows into entities, aliases, attributes, relations, and free-text fields.',
     'Only reference field names that exist verbatim in `profile.fields`.',
+    wideHint,
     'Required JSON shape:',
     '{"entity_type":"string","pk_field":"string|null","label_field":"string|null","alias_fields":["string"],"attribute_fields":[{"name":"string","value_type":"string|number|boolean|date","unit":"string|null"}],"relation_mappings":[{"source_field":"string","target_collection":"string","target_field":"string","predicate":"string"}],"free_text_fields":["string"]}',
-  ].join('\n');
+  ].filter(Boolean).join('\n');
 
   const userPrompt = JSON.stringify({
     profile: compactProfile,
@@ -253,14 +268,18 @@ export async function proposeMappingSpecWithLlm({
 
   const started = Date.now();
   try {
-    const resp = await llm.chatJson({
-      system: systemPrompt,
-      user: userPrompt,
-      temperature: 0,
-      maxTokens: 1500,
+    const resp = await llm.chatCompletion({
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature: 0.0,
+      max_tokens: 2048,
+      reasoning_effort: 'off',
     });
-    const parsed = resp.data;
-    const valid = validateMappingSpec(parsed, profile, inferredLinks);
+    const extracted = extractJsonFromText(resp.content || '');
+    const parsed = extracted.ok ? extracted.data : null;
+    const valid = parsed ? validateMappingSpec(parsed, profile, inferredLinks) : { ok: false, reason: extracted.error || 'JSON parse failed' };
     if (store) {
       store.logLlmAttempt({
         runId,
@@ -268,15 +287,15 @@ export async function proposeMappingSpecWithLlm({
         module: 'structured_mapper',
         targetId: profile.collection_path,
         attemptNum: 1,
-        parseOk: Boolean(parsed),
+        parseOk: extracted.ok,
         contractOk: valid.ok,
         fallbackUsed: !valid.ok,
         fallbackReason: valid.ok ? null : valid.reason,
-        promptTokens: resp.usage?.prompt_tokens || 0,
-        cachedTokens: resp.usage?.cached_tokens || 0,
-        completionTokens: resp.usage?.completion_tokens || 0,
-        latencyMs: Date.now() - started,
-        rawOutput: resp.raw,
+        promptTokens: resp.usage?.promptTokens || 0,
+        cachedTokens: resp.usage?.cachedTokens || 0,
+        completionTokens: resp.usage?.completionTokens || 0,
+        latencyMs: resp.latencyMs || (Date.now() - started),
+        rawOutput: resp.content,
         errorMessage: valid.ok ? null : valid.reason,
       });
     }
@@ -347,10 +366,41 @@ export function materializeStructuredCollection({
   let attrCount = 0;
   let relCount = 0;
 
+  const rowLineRanges = Array.isArray(profile.row_line_ranges) ? profile.row_line_ranges : null;
+  const incomingFields = [...new Set((profile.incoming_links || []).map((l) => l.toField).filter(Boolean))];
+  const registeredKeyFields = [...new Set([pkField, ...incomingFields].filter(Boolean))];
+
   if (!lookupMaps[collectionPath]) lookupMaps[collectionPath] = new Map();
-  if (pkField) {
-    const pkKey = `${collectionPath}.${pkField}`;
-    if (!lookupMaps[pkKey]) lookupMaps[pkKey] = new Map();
+  for (const kf of registeredKeyFields) {
+    const k = `${collectionPath}.${kf}`;
+    if (!lookupMaps[k]) lookupMaps[k] = new Map();
+  }
+
+  // Ensure a real section_id exists for structured_mappings rows so citations never show null section_label
+  let sectionId = mappingRow.section_id ?? null;
+  if (!sectionId && mappingRow.document_id) {
+    const docBase = mappingRow.source_path ? path.basename(mappingRow.source_path) : 'TABLE';
+    const secLabel = `${docBase} :: ${collectionPath}`;
+    const existingSec = store.db.prepare(
+      'SELECT id FROM sections WHERE document_id = ? AND label = ? LIMIT 1',
+    ).get(mappingRow.document_id, secLabel);
+    if (existingSec) {
+      sectionId = existingSec.id;
+    } else {
+      const nextIdx = store.db.prepare(
+        'SELECT COALESCE(MAX(section_index), 0) + 1 AS n FROM sections WHERE document_id = ?',
+      ).get(mappingRow.document_id).n;
+      const insSec = store.db.prepare(`
+        INSERT INTO sections (document_id, section_index, label, title, start_line, end_line, start_char, end_char, word_count)
+        VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0)
+      `).run(...bindArgs([
+        mappingRow.document_id, nextIdx, secLabel,
+        `${mappingRow.source_format || 'structured'} (${records.length} rows)`,
+        mappingRow.start_line ?? 1, mappingRow.end_line ?? 1,
+      ]));
+      sectionId = Number(insSec.lastInsertRowid);
+    }
+    store.db.prepare('UPDATE structured_mappings SET section_id = ? WHERE id = ?').run(sectionId, mappingRow.id);
   }
 
   store.withTransaction(() => {
@@ -362,20 +412,20 @@ export function materializeStructuredCollection({
       VALUES (?, ?, ?, ?, ?, 0.98)
     `);
     const insAlias = store.db.prepare(`
-      INSERT OR IGNORE INTO entity_aliases (entity_id, alias, normalized_alias, alias_kind, evidence_quote)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO entity_aliases (entity_id, alias, normalized_alias, alias_kind, context_section_id, evidence_quote)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
     const insAttr = store.db.prepare(`
-      INSERT INTO entity_attributes (entity_id, attr_key, attr_value, value_type, numeric_value, unit, epistemic_status, evidence_quote, start_line, end_line)
-      VALUES (?, ?, ?, ?, ?, ?, 'observed_fact', ?, ?, ?)
+      INSERT INTO entity_attributes (entity_id, attr_key, attr_value, value_type, numeric_value, unit, section_id, epistemic_status, evidence_quote, start_line, end_line)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'observed_fact', ?, ?, ?)
     `);
     const insRel = store.db.prepare(`
-      INSERT INTO relations (subject_id, predicate, object_id, object_literal, epistemic_status, confidence, evidence_quote, start_line, end_line)
-      VALUES (?, ?, ?, ?, 'observed_fact', 0.95, ?, ?, ?)
+      INSERT INTO relations (subject_id, predicate, object_id, object_literal, section_id, epistemic_status, confidence, evidence_quote, start_line, end_line)
+      VALUES (?, ?, ?, ?, ?, 'observed_fact', 0.95, ?, ?, ?)
     `);
     const insProv = store.db.prepare(`
-      INSERT INTO provenance (record_table, record_id, quote, verified_in_chunk, start_line, end_line)
-      VALUES (?, ?, ?, 1, ?, ?)
+      INSERT INTO provenance (record_table, record_id, section_id, quote, verified_in_chunk, start_line, end_line)
+      VALUES (?, ?, ?, ?, 1, ?, ?)
     `);
 
     // Pass 1: entities, aliases, attributes, provenance
@@ -385,6 +435,9 @@ export function materializeStructuredCollection({
         rowEntityIds.push(null);
         continue;
       }
+
+      const rStartLine = rowLineRanges?.[i]?.startLine ?? mappingRow.start_line ?? 1;
+      const rEndLine = rowLineRanges?.[i]?.endLine ?? mappingRow.end_line ?? rStartLine;
 
       const rawLabel = (labelField && row[labelField] !== null && row[labelField] !== undefined && String(row[labelField]).trim() !== '')
         ? String(row[labelField]).trim()
@@ -417,11 +470,16 @@ export function materializeStructuredCollection({
       if (pkField && row[pkField] !== null && row[pkField] !== undefined) {
         const pkStr = String(row[pkField]).trim();
         lookupMaps[collectionPath].set(pkStr, entityId);
-        lookupMaps[`${collectionPath}.${pkField}`].set(pkStr, entityId);
+      }
+      for (const kf of registeredKeyFields) {
+        if (row[kf] !== null && row[kf] !== undefined) {
+          const kv = String(row[kf]).trim();
+          if (kv) lookupMaps[`${collectionPath}.${kf}`].set(kv, entityId);
+        }
       }
 
       const quoteSnippet = safeTruncate(`${collectionPath}[${i}]: ${rawLabel}`, 240);
-      insProv.run(...bindArgs(['structured_mappings', mappingRow.id, quoteSnippet, mappingRow.start_line ?? 1, mappingRow.end_line ?? 1]));
+      insProv.run(...bindArgs(['structured_mappings', mappingRow.id, sectionId, quoteSnippet, rStartLine, rEndLine]));
 
       for (const af of aliasFields) {
         const val = row[af];
@@ -429,7 +487,7 @@ export function materializeStructuredCollection({
         const aliasStr = String(val).trim();
         const normAlias = normalizeKey(aliasStr);
         if (!normAlias || normAlias === normName) continue;
-        insAlias.run(...bindArgs([entityId, aliasStr, normAlias, af === pkField ? 'source_id' : 'alias', `${af}=${aliasStr}`]));
+        insAlias.run(...bindArgs([entityId, aliasStr, normAlias, af === pkField ? 'source_id' : 'alias', sectionId, `${af}=${aliasStr}`]));
       }
 
       for (const attr of attrFields) {
@@ -444,9 +502,10 @@ export function materializeStructuredCollection({
           numVal !== null ? 'number' : (attr.value_type || 'string'),
           numVal,
           attr.unit ?? null,
+          sectionId,
           `${attr.name}=${valStr}`,
-          mappingRow.start_line ?? 1,
-          mappingRow.end_line ?? 1,
+          rStartLine,
+          rEndLine,
         ]));
         attrCount++;
       }
@@ -472,8 +531,8 @@ export function materializeStructuredCollection({
         freeTextChunks.push({
           chunkKey: `sm${mappingRow.id}_r${i}_${normalizeKey(tf).replace(/\s+/g, '_')}`,
           sectionLabel: `STRUCT ${entityType}`,
-          startLine: mappingRow.start_line ?? 1,
-          endLine: mappingRow.end_line ?? 1,
+          startLine: rStartLine,
+          endLine: rEndLine,
           wordCount: txt.split(/\s+/).filter(Boolean).length,
           sha256: sha256(txt),
           contextHeader: ctxParts.join(' | '),
@@ -487,6 +546,8 @@ export function materializeStructuredCollection({
       const subjectId = rowEntityIds[i];
       if (!subjectId) continue;
       const row = records[i];
+      const rStartLine = rowLineRanges?.[i]?.startLine ?? mappingRow.start_line ?? 1;
+      const rEndLine = rowLineRanges?.[i]?.endLine ?? mappingRow.end_line ?? rStartLine;
       for (const rm of relMappings) {
         const rawFk = row[rm.source_field];
         if (rawFk === null || rawFk === undefined || String(rawFk).trim() === '') continue;
@@ -499,9 +560,10 @@ export function materializeStructuredCollection({
             rm.predicate || derivePredicate(rm.source_field, rm.target_collection),
             objectId,
             null,
+            sectionId,
             `${rm.source_field}=${fkStr} -> ${rm.target_collection}.${rm.target_field}`,
-            mappingRow.start_line ?? 1,
-            mappingRow.end_line ?? 1,
+            rStartLine,
+            rEndLine,
           ]));
           relCount++;
         } else if (!objectId) {
@@ -510,9 +572,10 @@ export function materializeStructuredCollection({
             rm.predicate || derivePredicate(rm.source_field, rm.target_collection),
             null,
             fkStr,
+            sectionId,
             `${rm.source_field}=${fkStr}`,
-            mappingRow.start_line ?? 1,
-            mappingRow.end_line ?? 1,
+            rStartLine,
+            rEndLine,
           ]));
           relCount++;
         }
@@ -522,7 +585,7 @@ export function materializeStructuredCollection({
 
   let queuedChunks = 0;
   if (freeTextChunks.length > 0) {
-    const res = store.appendChunks(mappingRow.document_id, mappingRow.section_id, freeTextChunks);
+    const res = store.appendChunks(mappingRow.document_id, sectionId, freeTextChunks);
     queuedChunks = res.insertedChunks;
   }
 

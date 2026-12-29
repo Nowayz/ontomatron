@@ -284,9 +284,32 @@ async function runModuleWithContract({ llm, store, runId, moduleName, systemProm
   return { result: fb, fallbackUsed: true, fallbackReason: lastError || 'empty_or_invalid_after_retry', parseOk: false };
 }
 
-export async function runScionInduction({ llm, store, runId, pkg, corpusSummary = '', schemaEffort = 'low' }) {
+export async function runScionInduction({
+  llm,
+  store,
+  runId,
+  pkg,
+  corpusSummary = '',
+  schemaEffort = 'low',
+  persona = null,
+  competencyQuestions = [],
+}) {
   const pkgPrompt = candidatePackageToPrompt(pkg);
-  const userPrompt = corpusSummary ? `${corpusSummary}\n\n${pkgPrompt}` : pkgPrompt;
+  const lensLines = [];
+  if (persona && String(persona).trim()) {
+    lensLines.push(`STAKEHOLDER LENS (advisory — all outputs MUST still link to mined corpus candidate IDs):\nPersona: ${String(persona).trim()}`);
+  }
+  if (Array.isArray(competencyQuestions) && competencyQuestions.length > 0) {
+    const qList = competencyQuestions
+      .slice(0, 15)
+      .map((q, i) => `${i + 1}. ${typeof q === 'string' ? q : (q.question || q.title || '')}`)
+      .filter((l) => l.length > 3);
+    if (qList.length > 0) {
+      lensLines.push(`Target Competency Questions:\n${qList.join('\n')}`);
+    }
+  }
+  const lensBlock = lensLines.length > 0 ? `${lensLines.join('\n\n')}\n\n` : '';
+  const userPrompt = `${corpusSummary ? `${corpusSummary}\n\n` : ''}${lensBlock}${pkgPrompt}`;
   const fallbackSchema = candidatePackageToFallbackSchema(pkg);
 
   const ontOut = await runModuleWithContract({

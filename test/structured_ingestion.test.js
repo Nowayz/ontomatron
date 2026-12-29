@@ -13,7 +13,7 @@ import {
   segmentHybridText,
 } from '../src/ingest/parsers.js';
 import { chunkText, ingestPath } from '../src/ingest/chunker.js';
-import { materializeAllStructuredMappings } from '../src/ingest/structured_mapper.js';
+import { materializeAllStructuredMappings, proposeMappingSpecWithLlm } from '../src/ingest/structured_mapper.js';
 import { OntoStore } from '../src/db/store.js';
 import { QueryEngine } from '../src/query/engine.js';
 
@@ -259,4 +259,154 @@ test('YAML, TOML/INI, XML, HTML tables, and NDJSON/logfmt logs parse and route p
   assert.equal(lParsed.records.length, 4);
   const lPkg = chunkText(logfmt, { sourcePath: 'app.log' });
   assert.equal(lPkg.structuredCollections.length, 1);
+});
+
+test('Track 2 resolves alternate-key FKs, assigns real section_id, and stamps per-row CSV line numbers', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'onto-altfk-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'airports.csv'), [
+      'id,ident,name',
+      '101,ENGM,Oslo Airport',
+      '102,ESSA,Stockholm Arlanda',
+      '103,EFHK,Helsinki Vantaa',
+      '104,EKCH,Copenhagen Kastrup',
+    ].join('\n'));
+    fs.writeFileSync(path.join(tmpDir, 'runways.tsv'), [
+      'rwy_id\tairport_ident\tlength_ft',
+      'R1\tENGM\t11811',
+      'R2\tESSA\t10830',
+      'R3\tEFHK\t11286',
+      'R4\tEKCH\t11811',
+    ].join('\n'));
+
+    const packages = ingestPath(tmpDir);
+    const store = new OntoStore(':memory:');
+    try {
+      for (const parsed of packages) {
+        const docId = store.upsertDocument(parsed.document);
+        store.storeSectionsAndChunks(docId, parsed.sections, parsed.chunks);
+        for (const col of parsed.structuredCollections) {
+          store.upsertStructuredMapping({
+            documentId: docId,
+            sectionId: null,
+            collectionPath: col.collectionPath,
+            sourceFormat: col.sourceFormat,
+            rowCount: col.rowCount,
+            startLine: col.startLine,
+            endLine: col.endLine,
+            profile: col.profile,
+            records: col.rows,
+            status: 'profiled',
+          });
+        }
+      }
+      await materializeAllStructuredMappings({ store, useLlmMapping: false });
+
+      // Every relation referencing airport_ident should resolve to a real object_id (not object_literal)
+      const rels = store.db.prepare("SELECT subject_id, predicate, object_id, object_literal, section_id, start_line FROM relations WHERE predicate = 'has_airport_ident'").all();
+      assert.equal(rels.length, 4);
+      assert.ok(rels.every((r) => r.object_id !== null && r.object_literal === null), 'Expected alternate-key FK to resolve to entity object_id');
+      assert.ok(rels.every((r) => r.section_id !== null), 'Expected non-null section_id on Track 2 relations');
+      assert.deepEqual(rels.map((r) => r.start_line).sort((a, b) => a - b), [2, 3, 4, 5]);
+    } finally {
+      store.close();
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('proposeMappingSpecWithLlm uses chatCompletion and parses strict JSON contract', async () => {
+  const mockLlm = {
+    called: false,
+    async chatCompletion(req) {
+      this.called = true;
+      assert.ok(Array.isArray(req.messages));
+      return {
+        content: JSON.stringify({
+          entity_type: 'Airport',
+          pk_field: 'id',
+          label_field: 'name',
+          alias_fields: ['ident'],
+          attribute_fields: [{ name: 'elevation_ft', value_type: 'number', unit: 'ft' }],
+          relation_mappings: [],
+          free_text_fields: [],
+        }),
+        usage: { promptTokens: 120, cachedTokens: 0, completionTokens: 60 },
+        latencyMs: 42,
+      };
+    },
+  };
+  const profile = {
+    collection_path: '$table.airports',
+    source_format: 'csv',
+    row_count: 4,
+    fields: [
+      { name: 'id', type: 'id', cardinality: 4, null_rate: 0, unique_ratio: 1, avg_len: 3, samples: ['1'] },
+      { name: 'ident', type: 'id', cardinality: 4, null_rate: 0, unique_ratio: 1, avg_len: 4, samples: ['ENGM'] },
+      { name: 'name', type: 'text', cardinality: 4, null_rate: 0, unique_ratio: 1, avg_len: 12, samples: ['Oslo Airport'] },
+      { name: 'elevation_ft', type: 'integer', cardinality: 4, null_rate: 0, unique_ratio: 1, avg_len: 3, samples: ['681'] },
+    ],
+    primary_key_candidates: ['id', 'ident'],
+    label_candidates: ['name'],
+    free_text_fields: [],
+    inferred_links: [],
+  };
+  const spec = await proposeMappingSpecWithLlm({ llm: mockLlm, profile, sampleRows: [] });
+  assert.equal(mockLlm.called, true);
+  assert.equal(spec.origin, 'llm');
+  assert.equal(spec.entity_type, 'Airport');
+  assert.equal(spec.attribute_fields[0].unit, 'ft');
+});
+
+test('validateMappingSpec contains LLM free_text_fields to profile candidates and appendChunks deduplicates sha256', async () => {
+  const mockLlm = {
+    async chatCompletion() {
+      return {
+        content: JSON.stringify({
+          entity_type: 'Vulnerability',
+          pk_field: 'cveID',
+          label_field: 'cveID',
+          alias_fields: [],
+          attribute_fields: [],
+          relation_mappings: [],
+          free_text_fields: ['cveID', 'notes', 'shortDescription'],
+        }),
+        usage: { promptTokens: 50, cachedTokens: 0, completionTokens: 20 },
+        latencyMs: 10,
+      };
+    },
+  };
+  const profile = {
+    collection_path: '$.vulnerabilities',
+    source_format: 'json',
+    row_count: 5,
+    fields: [
+      { name: 'cveID', type: 'id', cardinality: 5, null_rate: 0, unique_ratio: 1, avg_len: 14, samples: ['CVE-2021-44228'] },
+      { name: 'notes', type: 'text', cardinality: 5, null_rate: 0, unique_ratio: 1, avg_len: 90, samples: ['https://example.com'] },
+      { name: 'shortDescription', type: 'text', cardinality: 5, null_rate: 0, unique_ratio: 1, avg_len: 110, samples: ['Remote code execution flaw.'] },
+    ],
+    primary_key_candidates: ['cveID'],
+    label_candidates: ['cveID'],
+    free_text_fields: ['shortDescription'],
+    inferred_links: [],
+  };
+  const spec = await proposeMappingSpecWithLlm({ llm: mockLlm, profile, sampleRows: [] });
+  assert.deepEqual(spec.free_text_fields, ['shortDescription']);
+
+  const store = new OntoStore(':memory:');
+  try {
+    const docId = store.upsertDocument({ sourcePath: 'a.json', format: 'json', sha256: 'doc1' });
+    const first = store.appendChunks(docId, null, [
+      { chunkKey: 'c1', text: 'Duplicate description body text across files.', sha256: 'dup_sha' },
+    ]);
+    const second = store.appendChunks(docId, null, [
+      { chunkKey: 'c2', text: 'Duplicate description body text across files.', sha256: 'dup_sha' },
+      { chunkKey: 'c3', text: 'Unique description body text.', sha256: 'uniq_sha' },
+    ]);
+    assert.equal(first.insertedChunks, 1);
+    assert.equal(second.insertedChunks, 1);
+  } finally {
+    store.close();
+  }
 });

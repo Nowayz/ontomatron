@@ -694,6 +694,7 @@ function parseCsvOrTsvCorpus(rawText, { sourcePath, format, structuredMinRows })
     rowCount: parsed.rows.length,
     startLine: parsed.startLine,
     endLine: parsed.endLine,
+    rowLineRanges: parsed.rowLineRanges,
     ancestralContext: { delimiter: parsed.delimiter === '\t' ? 'TAB' : parsed.delimiter, columns: parsed.headers.join(', ') },
   };
   const sections = [];
@@ -709,6 +710,9 @@ function parseCsvOrTsvCorpus(rawText, { sourcePath, format, structuredMinRows })
     chunks,
     structuredCollections,
   });
+  for (const sc of structuredCollections) {
+    if (parsed.rowLineRanges) sc.profile.row_line_ranges = parsed.rowLineRanges;
+  }
 
   return finalizeDocumentPackage({
     sourcePath,
